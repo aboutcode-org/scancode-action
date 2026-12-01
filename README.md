@@ -280,7 +280,7 @@ Use this [workflow template](.github/workflows/map-deploy-to-develop-template.ym
    ```yaml
      map-source-binary:
        needs: # Job id from step 1
-       uses: aboutcode-org/scancode-action/.github/workflows/map-deploy-to-develop-template.yml
+       uses: aboutcode-org/scancode-action/.github/workflows/map-deploy-to-develop-template.yml@main
        with:
          artifact-name: # Label of uploaded artifact from step 1
          steps: "Python,Java" # Comma separated optional steps, case-sensitive. See https://scancodeio.readthedocs.io/en/latest/built-in-pipelines.html#map-deploy-to-develop

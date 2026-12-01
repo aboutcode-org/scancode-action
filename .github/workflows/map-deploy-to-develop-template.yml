@@ -22,18 +22,22 @@ jobs:
       contents: read
 
     steps:
-      - name: Checkout the action from the current branch
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          sparse-checkout: action.yml
-          sparse-checkout-cone-mode: false
-          path: scancode-action
-          persist-credentials: false
-
+      # Checked out first: a checkout to the workspace root deletes its content.
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: ${{ inputs.repository || github.repository }}
+          persist-credentials: false
+
+      # The action of this template version, also when called from another repository.
+      - name: Checkout the action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          sparse-checkout: action.yml
+          sparse-checkout-cone-mode: false
+          path: scancode-action
           persist-credentials: false
 
       - name: Download build artifact
@@ -54,5 +58,5 @@ jobs:
       - name: Run D2D pipeline
         uses: ./scancode-action
         with:
-          pipelines: ${{ inputs.steps && format('map_deploy_to_develop:%s', inputs.steps) || 'map_deploy_to_develop' }}
+          pipelines: ${{ inputs.steps && format('map_deploy_to_develop:{0}', inputs.steps) || 'map_deploy_to_develop' }}
           inputs-path: scancode-inputs
