@@ -49,7 +49,7 @@ scancode_scan:
     - |
       docker run --rm \
         -v "$(pwd)":/codedrop \
-        ghcr.io/aboutcode-org/scancode.io:latest \
+        ghcr.io/aboutcode-org/scancode.io:latest-full \
         run scan_codebase /codedrop \
         > scancode_results.json
     
@@ -87,7 +87,7 @@ script:
   - |
     docker run --rm \
       -v "$(pwd)":/codedrop \
-      ghcr.io/aboutcode-org/scancode.io:latest \
+      ghcr.io/aboutcode-org/scancode.io:latest-full \
       run analyse_docker_image docker://alpine:3.22.1 \
       > scancode_results.json
 ```
