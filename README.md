@@ -51,7 +51,7 @@ own policies. To fail the run on issues:
 
 ```yaml
 steps:
-- uses: actions/checkout@v6
+- uses: actions/checkout@v7
   with:
     path: scancode-inputs
 - uses: aboutcode-org/scancode-action@beta
@@ -117,7 +117,7 @@ Workflows examples.
 
 ```yaml
 steps:
-- uses: actions/checkout@v6
+- uses: actions/checkout@v7
   with:
     path: scancode-inputs
 - uses: aboutcode-org/scancode-action@beta
