@@ -220,14 +220,14 @@ Activate this behavior by enabling `check-compliance` and setting
 
 ### Use a specific ScanCode.io Docker image
 
-The action runs ScanCode.io from a pre-built Docker image. By default, it uses a
-pinned release, but you can point it to another image or tag, for example to run
-against the latest `main` build:
+The action runs ScanCode.io from a pre-built Docker image. By default, it uses the
+full image of a pinned release, but you can point it to another image or tag, for
+example to always run the latest release:
 
 ```yaml
 - uses: aboutcode-org/scancode-action@beta
   with:
-    scancodeio-image: "ghcr.io/aboutcode-org/scancode.io:main"
+    scancodeio-image: "ghcr.io/aboutcode-org/scancode.io:latest-full"
 ```
 
 ### Run source to binary mapping
