@@ -57,7 +57,7 @@ pipeline {
                 sh '''
                     docker run --rm \
                       -v "${WORKSPACE}":/codedrop \
-                      ghcr.io/aboutcode-org/scancode.io:latest \
+                      ghcr.io/aboutcode-org/scancode.io:latest-full \
                       run scan_codebase /codedrop \
                       > scancode_results.json
                 '''
@@ -95,7 +95,7 @@ pipeline {
                 sh '''
                     docker run --rm \
                       -v "${WORKSPACE}":/codedrop \
-                      ghcr.io/aboutcode-org/scancode.io:latest \
+                      ghcr.io/aboutcode-org/scancode.io:latest-full \
                       run scan_codebase /codedrop \
                       > scancode_results.json
                 '''
@@ -123,7 +123,7 @@ Example with a different pipeline:
 sh '''
     docker run --rm \
       -v "${WORKSPACE}":/codedrop \
-      ghcr.io/aboutcode-org/scancode.io:latest \
+      ghcr.io/aboutcode-org/scancode.io:latest-full \
       run analyse_docker_image docker://alpine:3.22.1 \
       > scancode_results.json
 '''

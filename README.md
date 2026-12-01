@@ -11,6 +11,7 @@ from your **GitHub Workflows**.
 > effective tool for the community.
 > Thank you for your support!
 
+- [What a successful run means](#what-a-successful-run-means)
 - [Usage](#usage)
   - [Basic](#basic)
   - [Inputs](#inputs)
@@ -26,7 +27,23 @@ from your **GitHub Workflows**.
   - [Define a custom project name](#define-a-custom-project-name)
   - [Use a specific ScanCode.io Docker image](#use-a-specific-scancodeio-docker-image)
   - [Run source to binary mapping](#run-source-to-binary-mapping)
-- [Where does the scan results go?](#where-are-the-scan-results)
+- [Where are the Scan Results?](#where-are-the-scan-results)
+
+## What a successful run means
+
+The action creates a ScanCode.io project from your inputs, runs the selected
+pipelines, and uploads the results as a workflow artifact. The default
+`scan_codebase` pipeline detects the packages, licenses, and copyrights of your code.
+
+A successful run means the pipelines completed, not that your code is compliant.
+ScanCode.io collects the data without judging it: what is acceptable depends on your
+own policies. To fail the run on issues:
+
+- Provide license policies and enable `check-compliance`, see
+  [Check for compliance issues](#check-for-compliance-issues).
+- Add the `find_vulnerabilities` pipeline and enable
+  `compliance-fail-on-vulnerabilities`, see
+  [Fail on known vulnerabilities](#fail-on-known-vulnerabilities).
 
 ## Usage
 
@@ -34,7 +51,7 @@ from your **GitHub Workflows**.
 
 ```yaml
 steps:
-- uses: actions/checkout@v4
+- uses: actions/checkout@v7
   with:
     path: scancode-inputs
 - uses: aboutcode-org/scancode-action@beta
@@ -60,14 +77,15 @@ steps:
     # Default is 'scancode-inputs'
     inputs-path:
 
-    # Provide one or more URLs to download for the pipeline run execution
+    # Provide one or more URLs to download for the pipeline run execution.
+    # When provided, the inputs-path content is not used.
     input-urls:
 
     # Name of the project.
     # Default is 'scancode-action'
     project-name:
 
-    # Name of the outputs archive.
+    # Name of the outputs archive, followed by the project name.
     # Default is 'scancode-outputs'
     outputs-archive-name:
 
@@ -86,6 +104,7 @@ steps:
     compliance-fail-on-vulnerabilities:
 
     # ScanCode.io Docker image to use.
+    # Default is the full image of a pinned ScanCode.io release
     scancodeio-image:
 ```
 
@@ -98,7 +117,7 @@ Workflows examples.
 
 ```yaml
 steps:
-- uses: actions/checkout@v4
+- uses: actions/checkout@v7
   with:
     path: scancode-inputs
 - uses: aboutcode-org/scancode-action@beta
@@ -124,21 +143,12 @@ steps:
     VULNERABLECODE_URL: https://public.vulnerablecode.io/
 ```
 
-### Specify pipeline options
-
-Use the `pipeline_name:option1,option2` syntax to select optional steps for the
-`map_deploy_to_develop` pipeline
-
-```yaml
-- uses: aboutcode-org/scancode-action@beta
-  with:
-    pipelines: "map_deploy_to_develop:Java,JavaScript"
-```
-
 #### Configuring `find_vulnerabilities` Pipeline
 
 The `find_vulnerabilities` pipeline requires access to a VulnerableCode instance,
 which can be defined using the `VULNERABLECODE_URL` environment variable.
+If the instance requires an API key, provide it from a secret with the
+`VULNERABLECODE_API_KEY` environment variable.
 
 In the example provided, a public instance is referenced.
 However, you also have the option to run your own VulnerableCode instance.
@@ -162,7 +172,22 @@ Activate this behavior by enabling `check-compliance` and setting
     VULNERABLECODE_URL: https://public.vulnerablecode.io/
 ```
 
+### Specify pipeline options
+
+Use the `pipeline_name:option1,option2` syntax to select optional steps for the
+`map_deploy_to_develop` pipeline. The option names are case-sensitive.
+
+```yaml
+- uses: aboutcode-org/scancode-action@beta
+  with:
+    pipelines: "map_deploy_to_develop:Java,JavaScript"
+```
+
 ### Choose the output formats
+
+The supported formats are `json`, `csv`, `xlsx`, `attribution` (HTML notice),
+`spdx`, `cyclonedx`, and `ort-package-list`. The `xlsx` spreadsheet is the easiest
+to review by hand.
 
 ```yaml
 - uses: aboutcode-org/scancode-action@beta
@@ -172,7 +197,7 @@ Activate this behavior by enabling `check-compliance` and setting
 
 > [!NOTE]
 > To specify a CycloneDX spec version (default to latest), use the syntax
-  ``cyclonedx:VERSION`` as format value. For example: ``cyclonedx:1.5``.
+> ``cyclonedx:VERSION`` as format value. For example: ``cyclonedx:1.5``.
 
 ### Provide download URLs inputs
 
@@ -184,6 +209,9 @@ Activate this behavior by enabling `check-compliance` and setting
       https://domain.url/source.zip#from
       https://domain.url/binaries.zip#to
 ```
+
+The supported URL schemes are `http://`, `https://`, `docker://`, and `pkg:`
+(Package URL). Other URLs are skipped with a warning.
 
 ### Fetch pipelines inputs
 
@@ -205,10 +233,20 @@ Activate this behavior by enabling `check-compliance` and setting
     compliance-fail-level: "WARNING"
 ```
 
-> [!NOTE]
-> This feature requires to provide Project policies.
-> For details on setting up and configuring your own instance, please refer to the
-> [ScanCode.io Policies documentation](https://scancodeio.readthedocs.io/en/latest/policies.html).
+The license policies are read from a `policies.yml` file at the root of the
+`inputs-path` directory: the root of your repository in the [Basic](#basic) example.
+See the [ScanCode.io Policies documentation](https://scancodeio.readthedocs.io/en/latest/policies.html)
+for the file format.
+
+> [!IMPORTANT]
+> Without a `policies.yml` file, there is nothing to check and the run succeeds.
+> The file is not used with `input-urls`, as the `inputs-path` content is not copied.
+
+The `compliance-fail-level` sets the compliance alerts that fail the run:
+
+- `ERROR`: `error` alerts.
+- `WARNING`: `error` and `warning` alerts.
+- `MISSING`: `error` and `warning` alerts, and licenses missing from the policies.
 
 ### Define a custom project name
 
@@ -220,14 +258,14 @@ Activate this behavior by enabling `check-compliance` and setting
 
 ### Use a specific ScanCode.io Docker image
 
-The action runs ScanCode.io from a pre-built Docker image. By default, it uses a
-pinned release, but you can point it to another image or tag, for example to run
-against the latest `main` build:
+The action runs ScanCode.io from a pre-built Docker image. By default, it uses the
+full image of a pinned release, but you can point it to another image or tag, for
+example to always run the latest release:
 
 ```yaml
 - uses: aboutcode-org/scancode-action@beta
   with:
-    scancodeio-image: "ghcr.io/aboutcode-org/scancode.io:main"
+    scancodeio-image: "ghcr.io/aboutcode-org/scancode.io:latest-full"
 ```
 
 ### Run source to binary mapping
@@ -242,10 +280,10 @@ Use this [workflow template](.github/workflows/map-deploy-to-develop-template.ym
    ```yaml
      map-source-binary:
        needs: # Job id from step 1
-       uses: aboutcode-org/scancode-action/.github/workflows/map-deploy-to-develop-template.yml
+       uses: aboutcode-org/scancode-action/.github/workflows/map-deploy-to-develop-template.yml@main
        with:
          artifact-name: # Label of uploaded artifact from step 1
-         steps: "python,java" # Comma separated optional steps. See https://scancodeio.readthedocs.io/en/latest/built-in-pipelines.html#map-deploy-to-develop
+         steps: "Python,Java" # Comma separated optional steps, case-sensitive. See https://scancodeio.readthedocs.io/en/latest/built-in-pipelines.html#map-deploy-to-develop
    ```
 
 See an end-to-end working example for a python project [here](.github/workflows/map-source-binary-boolean-py.yml)
@@ -254,5 +292,6 @@ See an end-to-end working example for a python project [here](.github/workflows/
 
 Upon completion of the workflow, you can **find the scan results** in the dedicated
 **artifacts section** at the bottom of the workflow summary page.
-Look for a file named `scancode-outputs` in that section.
+Look for a file named `<outputs-archive-name>-<project-name>`, which is
+`scancode-outputs-scancode-action` with the default inputs.
 This file contains the outputs generated by the `scancode-action`.
