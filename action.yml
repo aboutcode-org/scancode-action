@@ -113,6 +113,10 @@ runs:
           -e SECRET_KEY \
           -e SCANCODEIO_WORKSPACE_LOCATION \
           -e HOME=/workspace/.home \
+          -e VULNERABLECODE_URL \
+          -e VULNERABLECODE_API_KEY \
+          -e VULNERABLECODE_USER \
+          -e VULNERABLECODE_PASSWORD \
           -v "$GITHUB_WORKSPACE:/workspace" \
           "$SCANCODEIO_IMAGE" \
           scanpipe "$@"
