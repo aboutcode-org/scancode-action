@@ -78,7 +78,7 @@ Or download directly from the pipeline page using the download button.
 Instead of `scan_codebase`, you can use other ScanCode.io pipelines:
 
 - `scan_single_package` - For scanning a single package
-- `analyse_docker_image` - For scanning Docker images
+- `analyze_docker_image` - For scanning Docker images
 - `load_inventory` - For loading existing scan data
 
 Example with a different pipeline:
@@ -88,7 +88,7 @@ script:
     docker run --rm \
       -v "$(pwd)":/codedrop \
       ghcr.io/aboutcode-org/scancode.io:latest-full \
-      run analyse_docker_image docker://alpine:3.22.1 \
+      run analyze_docker_image docker://alpine:3.24.4 \
       > scancode_results.json
 ```
 
