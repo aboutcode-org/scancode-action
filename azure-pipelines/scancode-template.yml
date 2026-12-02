@@ -12,7 +12,7 @@ parameters:
   - name: inputsPath
     type: string
     default: "$(Build.SourcesDirectory)/scancode-inputs"
-    displayName: "Path of the pipeline inputs, within $(Agent.WorkFolder)"
+    displayName: "Path of the pipeline inputs, within $(Pipeline.Workspace)"
 
   - name: inputUrls
     type: string
@@ -56,7 +56,7 @@ parameters:
   - name: env
     type: object
     default: {}
-    displayName: "Environment variables of the ScanCode.io settings, such as VULNERABLECODE_URL"
+    displayName: "VULNERABLECODE_* and FEDERATEDCODE_GIT_* environment variables"
 
   # Not used since the template runs the ScanCode.io Docker image, kept so the
   # pipelines providing them still compile.
@@ -89,11 +89,16 @@ steps:
         echo "Invalid pipelines value: $INPUT_PIPELINES"
         exit 1
       fi
+
+      if [[ -n "$INPUT_REPO_BRANCH" ]]; then
+        echo "##vso[task.logissue type=warning]scancodeioRepoBranch is not used, provide a ScanCode.io Docker image with scancodeioImage instead."
+      fi
     displayName: "Validate parameters"
     env:
       INPUT_IMAGE: ${{ parameters.scancodeioImage }}
       INPUT_PROJECT_NAME: ${{ parameters.projectName }}
       INPUT_PIPELINES: ${{ parameters.pipelines }}
+      INPUT_REPO_BRANCH: ${{ parameters.scancodeioRepoBranch }}
 
   - bash: |
       echo "##vso[task.setvariable variable=SCANCODEIO_IMAGE]$INPUT_IMAGE"
@@ -123,7 +128,7 @@ steps:
         --cap-drop ALL \
         --security-opt no-new-privileges \
         -e SECRET_KEY \
-        -e SCANCODEIO_WORKSPACE_LOCATION=/workspace/scancodeio \
+        -e SCANCODEIO_WORKSPACE_LOCATION=/workspace/.scancodeio \
         -e HOME=/workspace/.home \
         -e VULNERABLECODE_URL \
         -e VULNERABLECODE_API_KEY \
@@ -180,11 +185,11 @@ steps:
   - bash: |
       SOURCE_PATH="$INPUT_INPUTS_PATH"
 
-      # Prevent path traversal outside the agent work folder
+      # Prevent path traversal outside the workspace
       REAL_SOURCE=$(realpath -m "$SOURCE_PATH")
-      REAL_WORK_FOLDER=$(realpath "$AGENT_WORKFOLDER")
-      if [[ "$REAL_SOURCE" != "$REAL_WORK_FOLDER" && "$REAL_SOURCE" != "$REAL_WORK_FOLDER"/* ]]; then
-        echo "inputsPath resolves outside the agent work folder. Aborting."
+      REAL_WORKSPACE=$(realpath "$PIPELINE_WORKSPACE")
+      if [[ "$REAL_SOURCE" != "$REAL_WORKSPACE" && "$REAL_SOURCE" != "$REAL_WORKSPACE"/* ]]; then
+        echo "inputsPath resolves outside the workspace. Aborting."
         exit 1
       fi
 
@@ -215,14 +220,14 @@ steps:
         --project "$INPUT_PROJECT_NAME" \
         --format $INPUT_OUTPUT_FORMATS
     displayName: "Generate outputs"
-    condition: succeededOrFailed()
+    condition: and(succeededOrFailed(), ne(variables['PROJECT_WORK_DIRECTORY'], ''))
     env:
       INPUT_PROJECT_NAME: ${{ parameters.projectName }}
       INPUT_OUTPUT_FORMATS: ${{ parameters.outputFormats }}
 
   - task: PublishPipelineArtifact@1
     displayName: "Upload outputs"
-    condition: succeededOrFailed()
+    condition: and(succeededOrFailed(), ne(variables['PROJECT_WORK_DIRECTORY'], ''))
     inputs:
       targetPath: "$(PROJECT_WORK_DIRECTORY)/output"
       artifact: "${{ parameters.outputsArchiveName }}"

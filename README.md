@@ -264,7 +264,7 @@ The project settings, such as the product name and version, or the patterns of t
 files to ignore, are read from a `scancode-config.yml` file at the root of the
 `inputs-path` directory. See the
 [ScanCode.io project configuration documentation](https://scancodeio.readthedocs.io/en/latest/project-configuration.html)
-for the file format.
+for the file format. Like `policies.yml`, the file is not used with `input-urls`.
 
 ### Define a custom project name
 

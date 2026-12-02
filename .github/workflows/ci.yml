@@ -60,6 +60,7 @@ jobs:
         continue-on-error: true
         with:
           check-compliance: true
+          compliance-fail-level: "WARNING"
 
       - name: Ensure the run failed on the compliance issue
         shell: bash

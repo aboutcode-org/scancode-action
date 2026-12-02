@@ -60,7 +60,7 @@ See the [example pipeline](examples/scan-codebase.yml).
     # Default is 'json xlsx spdx cyclonedx'
     outputFormats:
 
-    # Path of the pipeline inputs, within $(Agent.WorkFolder).
+    # Path of the pipeline inputs, within $(Pipeline.Workspace).
     # Default is '$(Build.SourcesDirectory)/scancode-inputs'
     inputsPath:
 
@@ -93,13 +93,16 @@ See the [example pipeline](examples/scan-codebase.yml).
     # Default is the full image of a pinned ScanCode.io release
     scancodeioImage:
 
-    # Environment variables of the ScanCode.io settings, such as VULNERABLECODE_URL.
+    # Environment variables provided to ScanCode.io: VULNERABLECODE_URL,
+    # VULNERABLECODE_API_KEY, VULNERABLECODE_USER, VULNERABLECODE_PASSWORD,
+    # and the FEDERATEDCODE_GIT_* settings. Other variables are not provided.
     # Default is empty
     env:
 ```
 
 The `pythonVersion` and `scancodeioRepoBranch` parameters are still accepted, but not
-used since the template runs the ScanCode.io Docker image.
+used since the template runs the ScanCode.io Docker image. A warning is shown when
+`scancodeioRepoBranch` is provided: use `scancodeioImage` instead.
 
 ## Examples
 
@@ -132,7 +135,7 @@ used since the template runs the ScanCode.io Docker image.
       VULNERABLECODE_URL: https://public.vulnerablecode.io/
 ```
 
-#### Configuring `find_vulnerabilities` Pipeline
+#### Configure the `find_vulnerabilities` pipeline
 
 The `find_vulnerabilities` pipeline requires access to a VulnerableCode instance,
 which can be defined using the `VULNERABLECODE_URL` environment variable.
