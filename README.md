@@ -13,6 +13,7 @@ from your **GitHub Workflows**.
 
 - [What a successful run means](#what-a-successful-run-means)
 - [Usage](#usage)
+  - [Requirements](#requirements)
   - [Basic](#basic)
   - [Inputs](#inputs)
 - [Examples](#examples)
@@ -22,13 +23,13 @@ from your **GitHub Workflows**.
   - [Specify pipeline options](#specify-pipeline-options)
   - [Choose the output formats](#choose-the-output-formats)
   - [Provide download URLs inputs](#provide-download-urls-inputs)
-  - [Fetch pipelines inputs](#fetch-pipelines-inputs)
   - [Check for compliance issues](#check-for-compliance-issues)
+  - [Configure the project](#configure-the-project)
   - [Define a custom project name](#define-a-custom-project-name)
   - [Use a specific ScanCode.io Docker image](#use-a-specific-scancodeio-docker-image)
   - [Install extra packages](#install-extra-packages)
   - [Run source to binary mapping](#run-source-to-binary-mapping)
-- [Where are the Scan Results?](#where-are-the-scan-results)
+- [Where are the scan results?](#where-are-the-scan-results)
 
 ## What a successful run means
 
@@ -48,6 +49,11 @@ own policies. To fail the run on issues:
 
 ## Usage
 
+### Requirements
+
+The action runs ScanCode.io from its Docker image, on a GitHub-hosted Ubuntu runner,
+where Docker, the PostgreSQL service, and `sudo` are available.
+
 ### Basic
 
 ```yaml
@@ -55,6 +61,7 @@ steps:
 - uses: actions/checkout@v7
   with:
     path: scancode-inputs
+    persist-credentials: false
 - uses: aboutcode-org/scancode-action@beta
   with:
     pipelines: "scan_codebase"
@@ -74,15 +81,15 @@ steps:
     # Default is 'json xlsx spdx cyclonedx'
     output-formats:
 
-    # Relative path within the $GITHUB_WORKSPACE for pipeline inputs.
+    # Path of the pipeline inputs, within the $GITHUB_WORKSPACE.
     # Default is 'scancode-inputs'
     inputs-path:
 
-    # Provide one or more URLs to download for the pipeline run execution.
+    # One or more URLs to download for the pipeline run execution.
     # When provided, the inputs-path content is not used.
     input-urls:
 
-    # Name of the project.
+    # Name of the project, unique for each run of the action in a job.
     # Default is 'scancode-action'
     project-name:
 
@@ -98,8 +105,8 @@ steps:
     # Failure level for compliance check. Options: ERROR, WARNING, MISSING.
     # Default is 'ERROR'
     compliance-fail-level:
-      
-    # Exit with a non-zero status if known vulnerabilities are detected in discovered 
+
+    # Exit with a non-zero status if known vulnerabilities are detected in discovered
     # packages and dependencies.
     # Default is false
     compliance-fail-on-vulnerabilities:
@@ -111,8 +118,7 @@ steps:
 
 ## Examples
 
-See https://github.com/aboutcode-org/scancode-action/tree/main/.github/workflows for
-Workflows examples.
+See the [CI workflow](.github/workflows/ci.yml) for more examples.
 
 ### Scan repo codebase
 
@@ -121,8 +127,12 @@ steps:
 - uses: actions/checkout@v7
   with:
     path: scancode-inputs
+    persist-credentials: false
 - uses: aboutcode-org/scancode-action@beta
 ```
+
+The files and directories starting with a dot at the root of the inputs, such as
+`.github/`, are not copied.
 
 ### Run a specific pipeline
 
@@ -131,7 +141,8 @@ steps:
 ```yaml
 - uses: aboutcode-org/scancode-action@beta
   with:
-    pipelines: "scan_codebase"
+    pipelines: "analyze_docker_image"
+    input-urls: "docker://alpine:3.24.4"
 ```
 
 ### Run multiple pipelines
@@ -144,7 +155,7 @@ steps:
     VULNERABLECODE_URL: https://public.vulnerablecode.io/
 ```
 
-#### Configuring `find_vulnerabilities` Pipeline
+#### Configure the `find_vulnerabilities` pipeline
 
 The `find_vulnerabilities` pipeline requires access to a VulnerableCode instance,
 which can be defined using the `VULNERABLECODE_URL` environment variable.
@@ -211,19 +222,17 @@ to review by hand.
       https://domain.url/binaries.zip#to
 ```
 
-The supported URL schemes are `http://`, `https://`, `docker://`, and `pkg:`
-(Package URL). Other URLs are skipped with a warning.
-
-### Fetch pipelines inputs
+For example, to scan the archive of your repository as a package:
 
 ```yaml
-- name: Download repository archive to scancode-inputs/ directory
-  run: |
-    wget --directory-prefix=scancode-inputs https://github.com/${GITHUB_REPOSITORY}/archive/${GITHUB_REF}.zip
 - uses: aboutcode-org/scancode-action@beta
   with:
     pipelines: "scan_single_package"
+    input-urls: "https://github.com/${{ github.repository }}/archive/${{ github.ref }}.zip"
 ```
+
+The supported URL schemes are `http://`, `https://`, `docker://`, and `pkg:`
+(Package URL). Other URLs are skipped with a warning.
 
 ### Check for compliance issues
 
@@ -249,6 +258,14 @@ The `compliance-fail-level` sets the compliance alerts that fail the run:
 - `WARNING`: `error` and `warning` alerts.
 - `MISSING`: `error` and `warning` alerts, and licenses missing from the policies.
 
+### Configure the project
+
+The project settings, such as the product name and version, or the patterns of the
+files to ignore, are read from a `scancode-config.yml` file at the root of the
+`inputs-path` directory. See the
+[ScanCode.io project configuration documentation](https://scancodeio.readthedocs.io/en/latest/project-configuration.html)
+for the file format. Like `policies.yml`, the file is not used with `input-urls`.
+
 ### Define a custom project name
 
 ```yaml
@@ -256,6 +273,9 @@ The `compliance-fail-level` sets the compliance alerts that fail the run:
   with:
     project-name: "my-project-name"
 ```
+
+Each run of the action in a job requires its own project name. The `scanpipe`
+command remains available in the next steps of the job.
 
 ### Use a specific ScanCode.io Docker image
 
@@ -307,25 +327,32 @@ require the `FEDERATEDCODE_GIT_*` environment variables, see the
 
 ### Run source to binary mapping
 
-Use this [workflow template](.github/workflows/map-deploy-to-develop-template.yml) for validating the integrity of open-source binary. It compares a project’s binary to its source code. Workflow will generate mapping between compiled binary and its original source code, which helps in spotting any malicious, unexpected, or otherwise undesirable code that may have made its way into the final binary.
+Use the [workflow template](.github/workflows/map-deploy-to-develop-template.yml) to
+validate the integrity of a binary: it maps the compiled binary to its source code,
+which helps to spot malicious, unexpected, or otherwise undesirable code in the
+binary.
 
-#### To use follow these steps
-
-1. In your workflow add job to build binary and upload it as a GitHub actions artifact.
-2. Now add a second job to run source binary mapping using [template](.github/workflows/map-deploy-to-develop-template.yml).
+1. In your workflow, add a job that builds the binary and uploads it as an artifact.
+2. Add a second job that runs the template:
 
    ```yaml
-     map-source-binary:
-       needs: # Job id from step 1
-       uses: aboutcode-org/scancode-action/.github/workflows/map-deploy-to-develop-template.yml@main
-       with:
-         artifact-name: # Label of uploaded artifact from step 1
-         steps: "Python,Java" # Comma separated optional steps, case-sensitive. See https://scancodeio.readthedocs.io/en/latest/built-in-pipelines.html#map-deploy-to-develop
+   map-source-binary:
+     needs: build  # Job id from step 1
+     uses: aboutcode-org/scancode-action/.github/workflows/map-deploy-to-develop-template.yml@main
+     with:
+       artifact-name: binaries  # Name of the artifact uploaded in step 1
+       steps: "Python,Java"  # Optional steps, case-sensitive
    ```
 
-See an end-to-end working example for a python project [here](.github/workflows/map-source-binary-boolean-py.yml)
+The `steps` are the optional steps of the
+[map_deploy_to_develop](https://scancodeio.readthedocs.io/en/latest/built-in-pipelines.html#map-deploy-to-develop)
+pipeline. The `repository` and `ref` inputs select the source code to compare with,
+the repository of the workflow by default.
 
-## Where are the Scan Results?
+See the `map-source-binary-boolean-py` job of the [CI workflow](.github/workflows/ci.yml)
+for an example on a Python project.
+
+## Where are the scan results?
 
 Upon completion of the workflow, you can **find the scan results** in the dedicated
 **artifacts section** at the bottom of the workflow summary page.

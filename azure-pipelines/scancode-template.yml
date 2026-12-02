@@ -2,38 +2,38 @@ parameters:
   - name: pipelines
     type: string
     default: "scan_codebase"
-    displayName: "Pipeline names (comma-separated)"
-  
+    displayName: "Names of the pipelines (comma-separated) and in order"
+
   - name: outputFormats
     type: string
     default: "json xlsx spdx cyclonedx"
     displayName: "Output formats"
-  
+
   - name: inputsPath
     type: string
     default: "$(Build.SourcesDirectory)/scancode-inputs"
-    displayName: "Path for pipeline inputs"
-  
+    displayName: "Path of the pipeline inputs, within $(Pipeline.Workspace)"
+
   - name: inputUrls
     type: string
     default: ""
-    displayName: "URLs to download (space-separated)"
-  
+    displayName: "URLs to download for the pipeline run execution (space-separated)"
+
   - name: projectName
     type: string
     default: "scancode-devops"
     displayName: "Project name"
-  
+
   - name: outputsArchiveName
     type: string
     default: "scancode-outputs"
     displayName: "Outputs archive name"
-  
+
   - name: checkCompliance
     type: boolean
     default: false
     displayName: "Check for compliance issues"
-  
+
   - name: complianceFailLevel
     type: string
     default: "ERROR"
@@ -42,120 +42,212 @@ parameters:
       - ERROR
       - WARNING
       - MISSING
-  
+
   - name: complianceFailOnVulnerabilities
     type: boolean
     default: false
     displayName: "Fail on vulnerabilities"
-  
+
+  - name: scancodeioImage
+    type: string
+    default: "ghcr.io/aboutcode-org/scancode.io:v38.4.0-full@sha256:1a7f26560b19fbcf02bf10b1b492128718474ab3202f7b552dacf98d806a6abd"
+    displayName: "ScanCode.io Docker image"
+
+  - name: env
+    type: object
+    default: {}
+    displayName: "VULNERABLECODE_* and FEDERATEDCODE_GIT_* environment variables"
+
+  # Not used since the template runs the ScanCode.io Docker image, kept so the
+  # pipelines providing them still compile.
   - name: pythonVersion
     type: string
-    default: "3.13"
-    displayName: "Python version"
-  
+    default: ""
+    displayName: "Not used"
+
   - name: scancodeioRepoBranch
     type: string
     default: ""
-    displayName: "ScanCode.io GitHub branch (optional)"
+    displayName: "Not used"
 
 steps:
-  - task: UsePythonVersion@0
-    displayName: 'Set up Python'
-    inputs:
-      versionSpec: '${{ parameters.pythonVersion }}'
-      addToPath: true
-
-  - script: |
-      echo "##vso[task.setvariable variable=SECRET_KEY]$(openssl rand -base64 32)"
-      echo "##vso[task.setvariable variable=SCANCODEIO_DB_NAME]scancodeio"
-      echo "##vso[task.setvariable variable=SCANCODEIO_DB_USER]scancodeio"
-      echo "##vso[task.setvariable variable=SCANCODEIO_DB_PASSWORD]scancodeio"
-    displayName: 'Set up environment variables'
-
-  - script: |
-      sudo systemctl start postgresql.service
-      sudo -u postgres createuser --no-createrole --no-superuser --login --inherit --createdb $(SCANCODEIO_DB_USER)
-      sudo -u postgres psql -c "ALTER USER $(SCANCODEIO_DB_USER) WITH encrypted password '$(SCANCODEIO_DB_PASSWORD)'"
-      sudo -u postgres createdb --owner=scancodeio --encoding=UTF-8 $(SCANCODEIO_DB_NAME)
-    displayName: 'Start and setup PostgreSQL service'
-
-  - script: |
-      if [ -z "${{ parameters.scancodeioRepoBranch }}" ]; then
-        echo "Installing the latest ScanCode.io release from PyPI"
-        pip install --upgrade scancodeio
-      else
-        echo "Installing ScanCode.io from the GitHub branch: ${{ parameters.scancodeioRepoBranch }}"
-        pip install git+https://github.com/aboutcode-org/scancode.io.git@${{ parameters.scancodeioRepoBranch }}
+  - bash: |
+      # Docker image ref: registry/name:tag or registry/name@sha256:digest
+      if [[ ! "$INPUT_IMAGE" =~ ^[a-zA-Z0-9./_:@-]+$ ]]; then
+        echo "Invalid image name: $INPUT_IMAGE"
+        exit 1
       fi
-    displayName: 'Install ScanCode.io'
 
-  - script: |
-      scanpipe migrate --verbosity 0
-    displayName: 'Run database migrations'
+      # Project name: alphanumeric, spaces, hyphens, underscores, dots
+      if [[ ! "$INPUT_PROJECT_NAME" =~ ^[a-zA-Z0-9[:space:]._-]+$ ]]; then
+        echo "Invalid project name: $INPUT_PROJECT_NAME"
+        exit 1
+      fi
 
-  - script: |
-      IFS=',' read -ra PIPELINES <<< "${{ parameters.pipelines }}"
-      PIPELINE_CLI_ARGS=""
-      for pipeline in "${PIPELINES[@]}"; do
-        PIPELINE_CLI_ARGS+=" --pipeline $pipeline"
+      # Pipeline names: alphanumeric, underscores, commas, colons
+      if [[ ! "$INPUT_PIPELINES" =~ ^[a-zA-Z0-9_,:[:space:]]+$ ]]; then
+        echo "Invalid pipelines value: $INPUT_PIPELINES"
+        exit 1
+      fi
+
+      if [[ -n "$INPUT_REPO_BRANCH" ]]; then
+        echo "##vso[task.logissue type=warning]scancodeioRepoBranch is not used, provide a ScanCode.io Docker image with scancodeioImage instead."
+      fi
+    displayName: "Validate parameters"
+    env:
+      INPUT_IMAGE: ${{ parameters.scancodeioImage }}
+      INPUT_PROJECT_NAME: ${{ parameters.projectName }}
+      INPUT_PIPELINES: ${{ parameters.pipelines }}
+      INPUT_REPO_BRANCH: ${{ parameters.scancodeioRepoBranch }}
+
+  - bash: |
+      echo "##vso[task.setvariable variable=SCANCODEIO_IMAGE]$INPUT_IMAGE"
+    displayName: "Set up environment"
+    env:
+      INPUT_IMAGE: ${{ parameters.scancodeioImage }}
+
+  - bash: |
+      if ! sudo systemctl is-active --quiet postgresql; then
+        sudo systemctl start postgresql.service
+        sudo -u postgres psql -c "CREATE USER scancodeio WITH CREATEDB ENCRYPTED PASSWORD 'scancodeio';"
+        sudo -u postgres createdb --owner=scancodeio --encoding=UTF-8 scancodeio
+      fi
+    displayName: "Start and setup the PostgreSQL service"
+
+  - bash: |
+      if [ -f "$AGENT_TEMPDIRECTORY/scanpipe" ]; then exit 0; fi
+      cat > "$AGENT_TEMPDIRECTORY/scanpipe" << 'EOF'
+      #!/usr/bin/env bash
+      set -euo pipefail
+      # Provided by name, so the value is not visible in the command line
+      SECRET_KEY="$(openssl rand -base64 32)"
+      export SECRET_KEY
+      exec docker run --rm \
+        --network host \
+        --user "$(id -u):$(id -g)" \
+        --cap-drop ALL \
+        --security-opt no-new-privileges \
+        -e SECRET_KEY \
+        -e SCANCODEIO_WORKSPACE_LOCATION=/workspace/.scancodeio \
+        -e HOME=/workspace/.home \
+        -e VULNERABLECODE_URL \
+        -e VULNERABLECODE_API_KEY \
+        -e VULNERABLECODE_USER \
+        -e VULNERABLECODE_PASSWORD \
+        -e FEDERATEDCODE_GIT_ACCOUNT_URL \
+        -e FEDERATEDCODE_GIT_SERVICE_TOKEN \
+        -e FEDERATEDCODE_GIT_SERVICE_NAME \
+        -e FEDERATEDCODE_GIT_SERVICE_EMAIL \
+        -v "$PIPELINE_WORKSPACE:/workspace" \
+        "$SCANCODEIO_IMAGE" \
+        scanpipe "$@"
+      EOF
+      chmod +x "$AGENT_TEMPDIRECTORY/scanpipe"
+      echo "##vso[task.prependpath]$AGENT_TEMPDIRECTORY"
+    displayName: "Write scanpipe wrapper script"
+
+  - bash: scanpipe migrate --verbosity 0
+    displayName: "Run migrations to prepare the database"
+
+  - bash: |
+      pipeline_args=()
+      IFS=',' read -ra pipelines <<< "$INPUT_PIPELINES"
+      for pipeline in "${pipelines[@]}"; do
+        pipeline="$(echo "$pipeline" | tr -d '[:space:]')"
+        pipeline_args+=(--pipeline "$pipeline")
       done
-      echo "##vso[task.setvariable variable=PIPELINE_CLI_ARGS]${PIPELINE_CLI_ARGS}"
-    displayName: 'Generate pipeline CLI arguments'
 
-  - script: |
-      INPUT_URL_CLI_ARGS=""
-      for url in ${{ parameters.inputUrls }}; do
-        INPUT_URL_CLI_ARGS+=" --input-url $url"
+      input_url_args=()
+      for url in $INPUT_URLS; do
+        if [[ "$url" =~ ^(https?|docker|pkg): ]]; then
+          input_url_args+=(--input-url "$url")
+        else
+          echo "Skipping unsupported URL scheme: $url"
+        fi
       done
-      echo "##vso[task.setvariable variable=INPUT_URL_CLI_ARGS]${INPUT_URL_CLI_ARGS}"
-    displayName: 'Generate input URL CLI arguments'
 
-  - script: |
-      scanpipe create-project ${{ parameters.projectName }} \
-      $(PIPELINE_CLI_ARGS) \
-      $(INPUT_URL_CLI_ARGS)
-    displayName: 'Create ScanCode project'
+      scanpipe create-project "$INPUT_PROJECT_NAME" "${pipeline_args[@]}" "${input_url_args[@]}"
+    displayName: "Create project"
+    env:
+      INPUT_PROJECT_NAME: ${{ parameters.projectName }}
+      INPUT_PIPELINES: ${{ parameters.pipelines }}
+      INPUT_URLS: ${{ parameters.inputUrls }}
 
-  - script: |
-      project_status=$(scanpipe status --project ${{ parameters.projectName }})
-      work_directory=$(echo "$project_status" | grep -oP 'Work directory:\s*\K[^\n]+')
-      echo "##vso[task.setvariable variable=PROJECT_WORK_DIRECTORY]$work_directory"
-    displayName: 'Set project work directory'
+  - bash: |
+      project_status=$(scanpipe status --project "$INPUT_PROJECT_NAME")
+      container_work_dir=$(echo "$project_status" | grep -oP 'Work directory:\s*\K[^\n]+')
+      host_work_dir="$PIPELINE_WORKSPACE${container_work_dir#/workspace}"
+      echo "##vso[task.setvariable variable=PROJECT_WORK_DIRECTORY]$host_work_dir"
+    displayName: "Set project work directory in the environment"
+    env:
+      INPUT_PROJECT_NAME: ${{ parameters.projectName }}
 
-  - script: |
-      SOURCE_PATH="${{ parameters.inputsPath }}"
-      DESTINATION_PATH="$(PROJECT_WORK_DIRECTORY)/input/"
+  - bash: |
+      SOURCE_PATH="$INPUT_INPUTS_PATH"
+
+      # Prevent path traversal outside the workspace
+      REAL_SOURCE=$(realpath -m "$SOURCE_PATH")
+      REAL_WORKSPACE=$(realpath "$PIPELINE_WORKSPACE")
+      if [[ "$REAL_SOURCE" != "$REAL_WORKSPACE" && "$REAL_SOURCE" != "$REAL_WORKSPACE"/* ]]; then
+        echo "inputsPath resolves outside the workspace. Aborting."
+        exit 1
+      fi
+
+      DESTINATION_PATH="$PROJECT_WORK_DIRECTORY/input/"
+      mkdir -p "$DESTINATION_PATH"
+
       if [ -d "$SOURCE_PATH" ]; then
-        cp -r "$SOURCE_PATH"/* "$DESTINATION_PATH"
+        if [ "$(ls -A "$SOURCE_PATH")" ]; then
+          cp -r "$SOURCE_PATH"/* "$DESTINATION_PATH"
+        fi
+      elif [ -f "$SOURCE_PATH" ]; then
+        cp "$SOURCE_PATH" "$DESTINATION_PATH"
       fi
-    displayName: 'Copy input files to project work directory'
+    displayName: "Copy input files to project work directory"
+    env:
+      INPUT_INPUTS_PATH: ${{ parameters.inputsPath }}
 
-  - script: |
-      scanpipe execute --project ${{ parameters.projectName }} --no-color
-    displayName: 'Run ScanCode pipelines'
+  - bash: scanpipe execute --project "$INPUT_PROJECT_NAME" --no-color
+    displayName: "Run the pipelines"
+    env:
+      INPUT_PROJECT_NAME: ${{ parameters.projectName }}
+      ${{ each variable in parameters.env }}:
+        ${{ variable.key }}: ${{ variable.value }}
 
-  - script: |
+  # The outputs are also generated when a pipeline fails, to help with debugging.
+  - bash: |
       scanpipe output \
-        --project ${{ parameters.projectName }} \
-        --format ${{ parameters.outputFormats }}
-    displayName: 'Generate outputs'
+        --project "$INPUT_PROJECT_NAME" \
+        --format $INPUT_OUTPUT_FORMATS
+    displayName: "Generate outputs"
+    condition: and(succeededOrFailed(), ne(variables['PROJECT_WORK_DIRECTORY'], ''))
+    env:
+      INPUT_PROJECT_NAME: ${{ parameters.projectName }}
+      INPUT_OUTPUT_FORMATS: ${{ parameters.outputFormats }}
 
   - task: PublishPipelineArtifact@1
-    displayName: 'Upload ScanCode outputs'
+    displayName: "Upload outputs"
+    condition: and(succeededOrFailed(), ne(variables['PROJECT_WORK_DIRECTORY'], ''))
     inputs:
-      targetPath: '$(PROJECT_WORK_DIRECTORY)/output/'
-      artifact: '${{ parameters.outputsArchiveName }}'
-      publishLocation: 'pipeline'
+      targetPath: "$(PROJECT_WORK_DIRECTORY)/output"
+      artifact: "${{ parameters.outputsArchiveName }}"
+      publishLocation: "pipeline"
 
-  - script: |
-      cmd="scanpipe check-compliance \
-        --project ${{ parameters.projectName }} \
-        --fail-level ${{ parameters.complianceFailLevel }}"
+  - ${{ if eq(parameters.checkCompliance, true) }}:
+    - bash: |
+        cmd=(
+          scanpipe check-compliance
+          --project "$INPUT_PROJECT_NAME"
+          --fail-level "$INPUT_FAIL_LEVEL"
+        )
 
-      if [[ "${{ parameters.complianceFailOnVulnerabilities }}" == "true" ]]; then
-        cmd="$cmd --fail-on-vulnerabilities"
-      fi
+        if [[ "${INPUT_FAIL_ON_VULNS,,}" == "true" ]]; then
+          cmd+=(--fail-on-vulnerabilities)
+        fi
 
-      eval "$cmd"
-    displayName: 'Check compliance'
-    condition: eq('${{ parameters.checkCompliance }}', 'true')
+        "${cmd[@]}"
+      displayName: "Check compliance"
+      env:
+        INPUT_PROJECT_NAME: ${{ parameters.projectName }}
+        INPUT_FAIL_LEVEL: ${{ parameters.complianceFailLevel }}
+        INPUT_FAIL_ON_VULNS: ${{ parameters.complianceFailOnVulnerabilities }}

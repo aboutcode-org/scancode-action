@@ -7,11 +7,15 @@ on:
         required: true
         type: string
       steps:
-        description: "Comma separated D2D steps to run"
+        description: "Comma-separated optional steps of the map_deploy_to_develop pipeline, case-sensitive"
         required: false
         type: string
       repository:
         description: "Project's repository. Defaults to workflow's repository."
+        required: false
+        type: string
+      ref:
+        description: "Project's source ref (branch, tag, or commit) matching the build. Defaults to the workflow's commit for its repository, the default branch otherwise."
         required: false
         type: string
 
@@ -27,6 +31,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       # The action of this template version, also when called from another repository.
