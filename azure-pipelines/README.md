@@ -60,19 +60,18 @@ See the [example pipeline](examples/scan-codebase.yml).
     # Default is 'json xlsx spdx cyclonedx'
     outputFormats:
 
-    # Path of the pipeline inputs, within $(Pipeline.Workspace).
-    # Default is '$(Build.SourcesDirectory)', the repository checkout
+    # Path of the pipeline inputs, within $(Agent.WorkFolder).
+    # Default is '$(Build.SourcesDirectory)/scancode-inputs'
     inputsPath:
 
     # Provide one or more URLs to download for the pipeline run execution.
-    # When provided, the inputsPath content is not used.
     inputUrls:
 
     # Name of the project.
     # Default is 'scancode-devops'
     projectName:
 
-    # Name of the outputs archive, followed by the project name.
+    # Name of the outputs archive.
     # Default is 'scancode-outputs'
     outputsArchiveName:
 
@@ -99,14 +98,17 @@ See the [example pipeline](examples/scan-codebase.yml).
     env:
 ```
 
+The `pythonVersion` and `scancodeioRepoBranch` parameters are still accepted, but not
+used since the template runs the ScanCode.io Docker image.
+
 ## Examples
 
 ### Scan repo codebase
 
-The repository checkout is scanned by default:
-
 ```yaml
 - template: azure-pipelines/scancode-template.yml@scancode-action
+  parameters:
+    inputsPath: "$(Build.SourcesDirectory)"
 ```
 
 ### Run a specific pipeline
@@ -202,13 +204,12 @@ The supported URL schemes are `http://`, `https://`, `docker://`, and `pkg:`
 ```
 
 The license policies are read from a `policies.yml` file at the root of the
-`inputsPath` directory: the root of your repository by default.
+`inputsPath` directory.
 See the [ScanCode.io Policies documentation](https://scancodeio.readthedocs.io/en/latest/policies.html)
 for the file format.
 
 > [!IMPORTANT]
 > Without a `policies.yml` file, there is nothing to check and the pipeline succeeds.
-> The file is not used with `inputUrls`, as the `inputsPath` content is not copied.
 
 The `complianceFailLevel` sets the compliance alerts that fail the pipeline:
 
@@ -239,6 +240,5 @@ can point it to another image or tag, for example to always run the latest relea
 
 Upon completion of the pipeline, you can **find the scan results** in the
 **Artifacts** of the pipeline run summary page.
-Look for an artifact named `<outputsArchiveName>-<projectName>`, which is
-`scancode-outputs-scancode-devops` with the default parameters.
+Look for an artifact named `scancode-outputs`, or your custom `outputsArchiveName`.
 This artifact contains the outputs generated in the formats you specified.

@@ -86,6 +86,7 @@ steps:
     inputs-path:
 
     # One or more URLs to download for the pipeline run execution.
+    # When provided, the inputs-path content is not used.
     input-urls:
 
     # Name of the project, unique for each run of the action in a job.
@@ -232,8 +233,6 @@ For example, to scan the archive of your repository as a package:
 
 The supported URL schemes are `http://`, `https://`, `docker://`, and `pkg:`
 (Package URL). Other URLs are skipped with a warning.
-The content of the `inputs-path` directory, when it exists, is added to the
-downloaded inputs.
 
 ### Check for compliance issues
 
@@ -251,6 +250,7 @@ for the file format.
 
 > [!IMPORTANT]
 > Without a `policies.yml` file, there is nothing to check and the run succeeds.
+> The file is not used with `input-urls`, as the `inputs-path` content is not copied.
 
 The `compliance-fail-level` sets the compliance alerts that fail the run:
 

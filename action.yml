@@ -73,16 +73,14 @@ runs:
         fi
 
     - name: Set up environment
-      id: setup
       shell: bash
       env:
         INPUT_PROJECT_NAME: ${{ inputs.project-name }}
         INPUT_IMAGE: ${{ inputs.scancodeio-image }}
       run: |
-        # Namespaced, as the scanpipe wrapper also uses it in the next steps of the job
-        echo "SCANCODE_ACTION_IMAGE=$INPUT_IMAGE" >> "$GITHUB_ENV"
+        echo "SCANCODEIO_IMAGE=$INPUT_IMAGE" >> "$GITHUB_ENV"
         # Sanitize project name for artifact usage
-        echo "safe-project-name=${INPUT_PROJECT_NAME//[^a-zA-Z0-9._-]/_}" >> "$GITHUB_OUTPUT"
+        echo "SAFE_PROJECT_NAME=${INPUT_PROJECT_NAME//[^a-zA-Z0-9._-]/_}" >> "$GITHUB_ENV"
 
     - name: Start and setup the PostgreSQL service
       shell: bash
@@ -120,7 +118,7 @@ runs:
           -e FEDERATEDCODE_GIT_SERVICE_NAME \
           -e FEDERATEDCODE_GIT_SERVICE_EMAIL \
           -v "$GITHUB_WORKSPACE:/workspace" \
-          "$SCANCODE_ACTION_IMAGE" \
+          "$SCANCODEIO_IMAGE" \
           scanpipe "$@"
         EOF
         chmod +x "$RUNNER_TEMP/scanpipe"
@@ -140,14 +138,10 @@ runs:
         pipeline_args=()
         IFS=',' read -ra pipelines <<< "$INPUT_PIPELINES"
         for pipeline in "${pipelines[@]}"; do
-          pipeline="${pipeline//[[:space:]]/}"
-          if [[ -n "$pipeline" ]]; then
-            pipeline_args+=(--pipeline "$pipeline")
-          fi
+          pipeline="$(echo "$pipeline" | tr -d '[:space:]')"
+          pipeline_args+=(--pipeline "$pipeline")
         done
 
-        # Split the URLs on whitespace, without expanding them as file patterns
-        set -o noglob
         input_url_args=()
         for url in $INPUT_URLS; do
           if [[ "$url" =~ ^(https?|docker|pkg): ]]; then
@@ -159,8 +153,7 @@ runs:
 
         scanpipe create-project "$INPUT_PROJECT_NAME" "${pipeline_args[@]}" "${input_url_args[@]}"
 
-    - name: Get the project work directory
-      id: work-directory
+    - name: Set project work directory in the environment
       shell: bash
       env:
         INPUT_PROJECT_NAME: ${{ inputs.project-name }}
@@ -168,14 +161,14 @@ runs:
         project_status=$(scanpipe status --project "$INPUT_PROJECT_NAME")
         container_work_dir=$(echo "$project_status" | grep -oP 'Work directory:\s*\K[^\n]+')
         host_work_dir="$GITHUB_WORKSPACE${container_work_dir#/workspace}"
-        echo "path=$host_work_dir" >> "$GITHUB_OUTPUT"
+        echo "PROJECT_WORK_DIRECTORY=$host_work_dir" >> "$GITHUB_ENV"
 
     - name: Copy input files to project work directory
+      if: ${{ !inputs.input-urls }}
       shell: bash
       env:
         INPUT_INPUTS_PATH: ${{ inputs.inputs-path }}
         WORKSPACE: ${{ github.workspace }}
-        PROJECT_WORK_DIRECTORY: ${{ steps.work-directory.outputs.path }}
       run: |
         SOURCE_PATH="$INPUT_INPUTS_PATH"
         [[ "$SOURCE_PATH" != /* ]] && SOURCE_PATH="${WORKSPACE}/$SOURCE_PATH"
@@ -192,11 +185,9 @@ runs:
         mkdir -p "$DESTINATION_PATH"
 
         if [ -d "$SOURCE_PATH" ]; then
-          shopt -s nullglob
-          INPUT_FILES=("$SOURCE_PATH"/*)
-          if (( ${#INPUT_FILES[@]} )); then
+          if [ "$(ls -A "$SOURCE_PATH")" ]; then
             echo "Copying contents of directory: $SOURCE_PATH -> $DESTINATION_PATH"
-            cp -r "${INPUT_FILES[@]}" "$DESTINATION_PATH"
+            cp -r "$SOURCE_PATH"/* "$DESTINATION_PATH"
           else
             echo "Input directory '$SOURCE_PATH' is empty, nothing to copy."
           fi
@@ -224,16 +215,17 @@ runs:
         INPUT_PROJECT_NAME: ${{ inputs.project-name }}
         INPUT_OUTPUT_FORMATS: ${{ inputs.output-formats }}
       run: |
-        read -ra output_formats <<< "$INPUT_OUTPUT_FORMATS"
-        scanpipe output --project "$INPUT_PROJECT_NAME" --format "${output_formats[@]}"
+        scanpipe output \
+          --project "$INPUT_PROJECT_NAME" \
+          --format $INPUT_OUTPUT_FORMATS
 
     - name: Upload outputs
       if: ${{ !cancelled() && steps.execute.outcome != 'skipped' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
       with:
         # Include the project name in case of multiple runs of the action
-        name: ${{ inputs.outputs-archive-name }}-${{ steps.setup.outputs.safe-project-name }}
-        path: ${{ steps.work-directory.outputs.path }}/output/*
+        name: ${{ inputs.outputs-archive-name }}-${{ env.SAFE_PROJECT_NAME }}
+        path: ${{ env.PROJECT_WORK_DIRECTORY }}/output/*
         overwrite: true
 
     - name: Check compliance

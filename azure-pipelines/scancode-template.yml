@@ -11,8 +11,8 @@ parameters:
 
   - name: inputsPath
     type: string
-    default: "$(Build.SourcesDirectory)"
-    displayName: "Path of the pipeline inputs, within $(Pipeline.Workspace)"
+    default: "$(Build.SourcesDirectory)/scancode-inputs"
+    displayName: "Path of the pipeline inputs, within $(Agent.WorkFolder)"
 
   - name: inputUrls
     type: string
@@ -27,7 +27,7 @@ parameters:
   - name: outputsArchiveName
     type: string
     default: "scancode-outputs"
-    displayName: "Outputs archive name, followed by the project name"
+    displayName: "Outputs archive name"
 
   - name: checkCompliance
     type: boolean
@@ -58,6 +58,18 @@ parameters:
     default: {}
     displayName: "Environment variables of the ScanCode.io settings, such as VULNERABLECODE_URL"
 
+  # Not used since the template runs the ScanCode.io Docker image, kept so the
+  # pipelines providing them still compile.
+  - name: pythonVersion
+    type: string
+    default: ""
+    displayName: "Not used"
+
+  - name: scancodeioRepoBranch
+    type: string
+    default: ""
+    displayName: "Not used"
+
 steps:
   - bash: |
       # Docker image ref: registry/name:tag or registry/name@sha256:digest
@@ -84,14 +96,10 @@ steps:
       INPUT_PIPELINES: ${{ parameters.pipelines }}
 
   - bash: |
-      # Namespaced, as the scanpipe wrapper also uses it in the next steps of the job
-      echo "##vso[task.setvariable variable=SCANCODE_ACTION_IMAGE]$INPUT_IMAGE"
-      # Sanitize project name for artifact usage
-      echo "##vso[task.setvariable variable=SCANCODE_ACTION_SAFE_PROJECT_NAME]${INPUT_PROJECT_NAME//[^a-zA-Z0-9._-]/_}"
+      echo "##vso[task.setvariable variable=SCANCODEIO_IMAGE]$INPUT_IMAGE"
     displayName: "Set up environment"
     env:
       INPUT_IMAGE: ${{ parameters.scancodeioImage }}
-      INPUT_PROJECT_NAME: ${{ parameters.projectName }}
 
   - bash: |
       if ! sudo systemctl is-active --quiet postgresql; then
@@ -126,7 +134,7 @@ steps:
         -e FEDERATEDCODE_GIT_SERVICE_NAME \
         -e FEDERATEDCODE_GIT_SERVICE_EMAIL \
         -v "$PIPELINE_WORKSPACE:/workspace" \
-        "$SCANCODE_ACTION_IMAGE" \
+        "$SCANCODEIO_IMAGE" \
         scanpipe "$@"
       EOF
       chmod +x "$AGENT_TEMPDIRECTORY/scanpipe"
@@ -140,14 +148,10 @@ steps:
       pipeline_args=()
       IFS=',' read -ra pipelines <<< "$INPUT_PIPELINES"
       for pipeline in "${pipelines[@]}"; do
-        pipeline="${pipeline//[[:space:]]/}"
-        if [[ -n "$pipeline" ]]; then
-          pipeline_args+=(--pipeline "$pipeline")
-        fi
+        pipeline="$(echo "$pipeline" | tr -d '[:space:]')"
+        pipeline_args+=(--pipeline "$pipeline")
       done
 
-      # Split the URLs on whitespace, without expanding them as file patterns
-      set -o noglob
       input_url_args=()
       for url in $INPUT_URLS; do
         if [[ "$url" =~ ^(https?|docker|pkg): ]]; then
@@ -168,38 +172,35 @@ steps:
       project_status=$(scanpipe status --project "$INPUT_PROJECT_NAME")
       container_work_dir=$(echo "$project_status" | grep -oP 'Work directory:\s*\K[^\n]+')
       host_work_dir="$PIPELINE_WORKSPACE${container_work_dir#/workspace}"
-      echo "##vso[task.setvariable variable=SCANCODE_ACTION_PROJECT_WORK_DIRECTORY]$host_work_dir"
-    displayName: "Get the project work directory"
+      echo "##vso[task.setvariable variable=PROJECT_WORK_DIRECTORY]$host_work_dir"
+    displayName: "Set project work directory in the environment"
     env:
       INPUT_PROJECT_NAME: ${{ parameters.projectName }}
 
-  - ${{ if eq(parameters.inputUrls, '') }}:
-    - bash: |
-        # Prevent path traversal outside the workspace
-        real_source=$(realpath -m "$INPUT_INPUTS_PATH")
-        real_workspace=$(realpath "$PIPELINE_WORKSPACE")
-        if [[ "$real_source" != "$real_workspace" && "$real_source" != "$real_workspace"/* ]]; then
-          echo "inputsPath resolves outside the workspace. Aborting."
-          exit 1
-        fi
+  - bash: |
+      SOURCE_PATH="$INPUT_INPUTS_PATH"
 
-        destination_path="$SCANCODE_ACTION_PROJECT_WORK_DIRECTORY/input/"
-        mkdir -p "$destination_path"
+      # Prevent path traversal outside the agent work folder
+      REAL_SOURCE=$(realpath -m "$SOURCE_PATH")
+      REAL_WORK_FOLDER=$(realpath "$AGENT_WORKFOLDER")
+      if [[ "$REAL_SOURCE" != "$REAL_WORK_FOLDER" && "$REAL_SOURCE" != "$REAL_WORK_FOLDER"/* ]]; then
+        echo "inputsPath resolves outside the agent work folder. Aborting."
+        exit 1
+      fi
 
-        if [[ -d "$real_source" ]]; then
-          shopt -s nullglob
-          input_files=("$real_source"/*)
-          if (( ${#input_files[@]} )); then
-            cp -r "${input_files[@]}" "$destination_path"
-          else
-            echo "The inputs directory is empty, nothing to copy."
-          fi
-        elif [[ -f "$real_source" ]]; then
-          cp "$real_source" "$destination_path"
+      DESTINATION_PATH="$PROJECT_WORK_DIRECTORY/input/"
+      mkdir -p "$DESTINATION_PATH"
+
+      if [ -d "$SOURCE_PATH" ]; then
+        if [ "$(ls -A "$SOURCE_PATH")" ]; then
+          cp -r "$SOURCE_PATH"/* "$DESTINATION_PATH"
         fi
-      displayName: "Copy input files to project work directory"
-      env:
-        INPUT_INPUTS_PATH: ${{ parameters.inputsPath }}
+      elif [ -f "$SOURCE_PATH" ]; then
+        cp "$SOURCE_PATH" "$DESTINATION_PATH"
+      fi
+    displayName: "Copy input files to project work directory"
+    env:
+      INPUT_INPUTS_PATH: ${{ parameters.inputsPath }}
 
   - bash: scanpipe execute --project "$INPUT_PROJECT_NAME" --no-color
     displayName: "Run the pipelines"
@@ -210,8 +211,9 @@ steps:
 
   # The outputs are also generated when a pipeline fails, to help with debugging.
   - bash: |
-      read -ra output_formats <<< "$INPUT_OUTPUT_FORMATS"
-      scanpipe output --project "$INPUT_PROJECT_NAME" --format "${output_formats[@]}"
+      scanpipe output \
+        --project "$INPUT_PROJECT_NAME" \
+        --format $INPUT_OUTPUT_FORMATS
     displayName: "Generate outputs"
     condition: succeededOrFailed()
     env:
@@ -222,9 +224,8 @@ steps:
     displayName: "Upload outputs"
     condition: succeededOrFailed()
     inputs:
-      targetPath: "$(SCANCODE_ACTION_PROJECT_WORK_DIRECTORY)/output"
-      # Include the project name in case of multiple runs of the template
-      artifact: "${{ parameters.outputsArchiveName }}-$(SCANCODE_ACTION_SAFE_PROJECT_NAME)"
+      targetPath: "$(PROJECT_WORK_DIRECTORY)/output"
+      artifact: "${{ parameters.outputsArchiveName }}"
       publishLocation: "pipeline"
 
   - ${{ if eq(parameters.checkCompliance, true) }}:
