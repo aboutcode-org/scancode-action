@@ -26,6 +26,7 @@ from your **GitHub Workflows**.
   - [Check for compliance issues](#check-for-compliance-issues)
   - [Define a custom project name](#define-a-custom-project-name)
   - [Use a specific ScanCode.io Docker image](#use-a-specific-scancodeio-docker-image)
+  - [Install extra packages](#install-extra-packages)
   - [Run source to binary mapping](#run-source-to-binary-mapping)
 - [Where are the Scan Results?](#where-are-the-scan-results)
 
@@ -267,6 +268,32 @@ example to always run the latest release:
   with:
     scancodeio-image: "ghcr.io/aboutcode-org/scancode.io:latest-full"
 ```
+
+### Install extra packages
+
+To run pipelines or tools that are not included in the ScanCode.io image, build your
+own image on top of it in a previous step, and provide it as `scancodeio-image`.
+For example, to install the `minecode-pipelines` Python package:
+
+```yaml
+- name: Build a ScanCode.io image with extra packages
+  shell: bash
+  run: |
+    docker build --tag scancodeio-extra-packages - << 'EOF'
+    FROM ghcr.io/aboutcode-org/scancode.io:v38.4.0-full
+    COPY --from=ghcr.io/astral-sh/uv:0.13.12 /uv /usr/local/bin/uv
+    RUN uv pip install --no-cache --python /opt/scancodeio/.venv/bin/python minecode-pipelines==1.0.1
+    EOF
+
+- uses: aboutcode-org/scancode-action@beta
+  with:
+    scancodeio-image: "scancodeio-extra-packages"
+```
+
+> [!WARNING]
+> The installed packages run with access to the workspace, the network, and the
+> environment variables provided to the action. Install trusted packages only, and
+> pin their versions.
 
 ### Run source to binary mapping
 
