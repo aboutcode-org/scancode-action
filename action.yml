@@ -9,33 +9,29 @@ inputs:
     description: "Output formats"
     default: "json xlsx spdx cyclonedx"
   inputs-path:
-    description: "Relative path within the $GITHUB_WORKSPACE for pipeline inputs"
+    description: "Path of the pipeline inputs, within the $GITHUB_WORKSPACE."
     default: "scancode-inputs"
   input-urls:
-    description: "Provide one or more URLs to download for the pipeline run execution."
-    required: false
+    description: "One or more URLs to download for the pipeline run execution."
     default: ""
   project-name:
-    description: "Name of the project."
+    description: "Name of the project, unique for each run of the action in a job."
     default: "scancode-action"
   outputs-archive-name:
-    description: "Name of the outputs archive."
+    description: "Name of the outputs archive, followed by the project name."
     default: "scancode-outputs"
   check-compliance:
     description: |
       Check for compliance issues in the project.
       Exits with a non-zero status if compliance issues are detected.
-    required: false
     default: "false"
   compliance-fail-level:
     description: "Failure level for compliance check. Options: ERROR, WARNING, MISSING."
-    required: false
     default: "ERROR"
   compliance-fail-on-vulnerabilities:
     description: |
       Exit with a non-zero status if known vulnerabilities are detected in discovered
       packages and dependencies.
-    required: false
     default: "false"
   scancodeio-image:
     description: "ScanCode.io Docker image to use."
@@ -77,17 +73,16 @@ runs:
         fi
 
     - name: Set up environment
+      id: setup
       shell: bash
       env:
         INPUT_PROJECT_NAME: ${{ inputs.project-name }}
         INPUT_IMAGE: ${{ inputs.scancodeio-image }}
       run: |
-        echo "SECRET_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
-        # Workspace location mounted into the container, so outputs are directly accessible
-        echo "SCANCODEIO_WORKSPACE_LOCATION=/workspace/.scancodeio" >> "$GITHUB_ENV"
-        echo "SCANCODEIO_IMAGE=$INPUT_IMAGE" >> "$GITHUB_ENV"
+        # Namespaced, as the scanpipe wrapper also uses it in the next steps of the job
+        echo "SCANCODE_ACTION_IMAGE=$INPUT_IMAGE" >> "$GITHUB_ENV"
         # Sanitize project name for artifact usage
-        echo "SAFE_PROJECT_NAME=${INPUT_PROJECT_NAME//[^a-zA-Z0-9._-]/_}" >> "$GITHUB_ENV"
+        echo "safe-project-name=${INPUT_PROJECT_NAME//[^a-zA-Z0-9._-]/_}" >> "$GITHUB_OUTPUT"
 
     - name: Start and setup the PostgreSQL service
       shell: bash
@@ -105,13 +100,16 @@ runs:
         cat > "$RUNNER_TEMP/scanpipe" << 'EOF'
         #!/usr/bin/env bash
         set -euo pipefail
+        # Provided by name, so the value is not visible in the command line
+        SECRET_KEY="$(openssl rand -base64 32)"
+        export SECRET_KEY
         exec docker run --rm \
           --network host \
           --user "$(id -u):$(id -g)" \
           --cap-drop ALL \
           --security-opt no-new-privileges \
           -e SECRET_KEY \
-          -e SCANCODEIO_WORKSPACE_LOCATION \
+          -e SCANCODEIO_WORKSPACE_LOCATION=/workspace/.scancodeio \
           -e HOME=/workspace/.home \
           -e VULNERABLECODE_URL \
           -e VULNERABLECODE_API_KEY \
@@ -122,7 +120,7 @@ runs:
           -e FEDERATEDCODE_GIT_SERVICE_NAME \
           -e FEDERATEDCODE_GIT_SERVICE_EMAIL \
           -v "$GITHUB_WORKSPACE:/workspace" \
-          "$SCANCODEIO_IMAGE" \
+          "$SCANCODE_ACTION_IMAGE" \
           scanpipe "$@"
         EOF
         chmod +x "$RUNNER_TEMP/scanpipe"
@@ -161,7 +159,8 @@ runs:
 
         scanpipe create-project "$INPUT_PROJECT_NAME" "${pipeline_args[@]}" "${input_url_args[@]}"
 
-    - name: Set project work directory in the environment
+    - name: Get the project work directory
+      id: work-directory
       shell: bash
       env:
         INPUT_PROJECT_NAME: ${{ inputs.project-name }}
@@ -169,14 +168,14 @@ runs:
         project_status=$(scanpipe status --project "$INPUT_PROJECT_NAME")
         container_work_dir=$(echo "$project_status" | grep -oP 'Work directory:\s*\K[^\n]+')
         host_work_dir="$GITHUB_WORKSPACE${container_work_dir#/workspace}"
-        echo "PROJECT_WORK_DIRECTORY=$host_work_dir" >> "$GITHUB_ENV"
+        echo "path=$host_work_dir" >> "$GITHUB_OUTPUT"
 
     - name: Copy input files to project work directory
-      if: ${{ !inputs.input-urls }}
       shell: bash
       env:
         INPUT_INPUTS_PATH: ${{ inputs.inputs-path }}
         WORKSPACE: ${{ github.workspace }}
+        PROJECT_WORK_DIRECTORY: ${{ steps.work-directory.outputs.path }}
       run: |
         SOURCE_PATH="$INPUT_INPUTS_PATH"
         [[ "$SOURCE_PATH" != /* ]] && SOURCE_PATH="${WORKSPACE}/$SOURCE_PATH"
@@ -211,29 +210,30 @@ runs:
         ls -lh "$DESTINATION_PATH"
 
     - name: Run the pipelines
+      id: execute
       shell: bash
       env:
         INPUT_PROJECT_NAME: ${{ inputs.project-name }}
       run: scanpipe execute --project "$INPUT_PROJECT_NAME" --no-color
 
+    # The outputs are also generated when a pipeline fails, to help with debugging.
     - name: Generate outputs
-      id: scanpipe
+      if: ${{ !cancelled() && steps.execute.outcome != 'skipped' }}
       shell: bash
       env:
         INPUT_PROJECT_NAME: ${{ inputs.project-name }}
         INPUT_OUTPUT_FORMATS: ${{ inputs.output-formats }}
       run: |
-        scanpipe output \
-          --project "$INPUT_PROJECT_NAME" \
-          --format $INPUT_OUTPUT_FORMATS
+        read -ra output_formats <<< "$INPUT_OUTPUT_FORMATS"
+        scanpipe output --project "$INPUT_PROJECT_NAME" --format "${output_formats[@]}"
 
     - name: Upload outputs
+      if: ${{ !cancelled() && steps.execute.outcome != 'skipped' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-      id: artifact-upload-step
       with:
         # Include the project name in case of multiple runs of the action
-        name: ${{ inputs.outputs-archive-name }}-${{ env.SAFE_PROJECT_NAME }}
-        path: ${{ env.PROJECT_WORK_DIRECTORY }}/output/*
+        name: ${{ inputs.outputs-archive-name }}-${{ steps.setup.outputs.safe-project-name }}
+        path: ${{ steps.work-directory.outputs.path }}/output/*
         overwrite: true
 
     - name: Check compliance

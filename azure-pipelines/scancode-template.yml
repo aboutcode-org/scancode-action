@@ -84,12 +84,10 @@ steps:
       INPUT_PIPELINES: ${{ parameters.pipelines }}
 
   - bash: |
-      echo "##vso[task.setvariable variable=SECRET_KEY]$(openssl rand -base64 32)"
-      # Workspace location mounted into the container, so outputs are directly accessible
-      echo "##vso[task.setvariable variable=SCANCODEIO_WORKSPACE_LOCATION]/workspace/scancodeio"
-      echo "##vso[task.setvariable variable=SCANCODEIO_IMAGE]$INPUT_IMAGE"
+      # Namespaced, as the scanpipe wrapper also uses it in the next steps of the job
+      echo "##vso[task.setvariable variable=SCANCODE_ACTION_IMAGE]$INPUT_IMAGE"
       # Sanitize project name for artifact usage
-      echo "##vso[task.setvariable variable=SAFE_PROJECT_NAME]${INPUT_PROJECT_NAME//[^a-zA-Z0-9._-]/_}"
+      echo "##vso[task.setvariable variable=SCANCODE_ACTION_SAFE_PROJECT_NAME]${INPUT_PROJECT_NAME//[^a-zA-Z0-9._-]/_}"
     displayName: "Set up environment"
     env:
       INPUT_IMAGE: ${{ parameters.scancodeioImage }}
@@ -108,13 +106,16 @@ steps:
       cat > "$AGENT_TEMPDIRECTORY/scanpipe" << 'EOF'
       #!/usr/bin/env bash
       set -euo pipefail
+      # Provided by name, so the value is not visible in the command line
+      SECRET_KEY="$(openssl rand -base64 32)"
+      export SECRET_KEY
       exec docker run --rm \
         --network host \
         --user "$(id -u):$(id -g)" \
         --cap-drop ALL \
         --security-opt no-new-privileges \
         -e SECRET_KEY \
-        -e SCANCODEIO_WORKSPACE_LOCATION \
+        -e SCANCODEIO_WORKSPACE_LOCATION=/workspace/scancodeio \
         -e HOME=/workspace/.home \
         -e VULNERABLECODE_URL \
         -e VULNERABLECODE_API_KEY \
@@ -125,7 +126,7 @@ steps:
         -e FEDERATEDCODE_GIT_SERVICE_NAME \
         -e FEDERATEDCODE_GIT_SERVICE_EMAIL \
         -v "$PIPELINE_WORKSPACE:/workspace" \
-        "$SCANCODEIO_IMAGE" \
+        "$SCANCODE_ACTION_IMAGE" \
         scanpipe "$@"
       EOF
       chmod +x "$AGENT_TEMPDIRECTORY/scanpipe"
@@ -167,8 +168,8 @@ steps:
       project_status=$(scanpipe status --project "$INPUT_PROJECT_NAME")
       container_work_dir=$(echo "$project_status" | grep -oP 'Work directory:\s*\K[^\n]+')
       host_work_dir="$PIPELINE_WORKSPACE${container_work_dir#/workspace}"
-      echo "##vso[task.setvariable variable=PROJECT_WORK_DIRECTORY]$host_work_dir"
-    displayName: "Set project work directory in the environment"
+      echo "##vso[task.setvariable variable=SCANCODE_ACTION_PROJECT_WORK_DIRECTORY]$host_work_dir"
+    displayName: "Get the project work directory"
     env:
       INPUT_PROJECT_NAME: ${{ parameters.projectName }}
 
@@ -182,7 +183,7 @@ steps:
           exit 1
         fi
 
-        destination_path="$PROJECT_WORK_DIRECTORY/input/"
+        destination_path="$SCANCODE_ACTION_PROJECT_WORK_DIRECTORY/input/"
         mkdir -p "$destination_path"
 
         if [[ -d "$real_source" ]]; then
@@ -207,20 +208,23 @@ steps:
       ${{ each variable in parameters.env }}:
         ${{ variable.key }}: ${{ variable.value }}
 
+  # The outputs are also generated when a pipeline fails, to help with debugging.
   - bash: |
       read -ra output_formats <<< "$INPUT_OUTPUT_FORMATS"
       scanpipe output --project "$INPUT_PROJECT_NAME" --format "${output_formats[@]}"
     displayName: "Generate outputs"
+    condition: succeededOrFailed()
     env:
       INPUT_PROJECT_NAME: ${{ parameters.projectName }}
       INPUT_OUTPUT_FORMATS: ${{ parameters.outputFormats }}
 
   - task: PublishPipelineArtifact@1
     displayName: "Upload outputs"
+    condition: succeededOrFailed()
     inputs:
-      targetPath: "$(PROJECT_WORK_DIRECTORY)/output"
+      targetPath: "$(SCANCODE_ACTION_PROJECT_WORK_DIRECTORY)/output"
       # Include the project name in case of multiple runs of the template
-      artifact: "${{ parameters.outputsArchiveName }}-$(SAFE_PROJECT_NAME)"
+      artifact: "${{ parameters.outputsArchiveName }}-$(SCANCODE_ACTION_SAFE_PROJECT_NAME)"
       publishLocation: "pipeline"
 
   - ${{ if eq(parameters.checkCompliance, true) }}:
