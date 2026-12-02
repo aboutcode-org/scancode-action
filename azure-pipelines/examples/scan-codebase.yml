@@ -5,7 +5,7 @@ resources:
     - repository: scancode-action
       type: github
       name: aboutcode-org/scancode-action
-      ref: main
+      ref: refs/tags/v1
       endpoint: github-service-connection  # Name of your GitHub service connection
 
 pool:

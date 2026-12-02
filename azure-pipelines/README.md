@@ -32,7 +32,7 @@ resources:
     - repository: scancode-action
       type: github
       name: aboutcode-org/scancode-action
-      ref: main
+      ref: refs/tags/v1
       endpoint: github-service-connection  # Name of your GitHub service connection
 
 pool:
@@ -45,7 +45,8 @@ steps:
       outputFormats: "json xlsx spdx cyclonedx"
 ```
 
-See the [example pipeline](examples/scan-codebase.yml).
+The `refs/tags/v1` ref runs the latest `v1.x.y` release, see
+[Versions](../README.md#versions). See the [example pipeline](examples/scan-codebase.yml).
 
 ### Parameters
 

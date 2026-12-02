@@ -3,18 +3,11 @@
 Run [ScanCode.io](https://github.com/aboutcode-org/scancode.io) pipelines directly
 from your **GitHub Workflows**.
 
-> [!IMPORTANT]
-> The scancode-action is currently in the **beta stage**, and we invite you to
-> contribute to its improvement. Please feel free to submit bug reports or share
-> your ideas by creating new entries in the "Issues" section.
-> Your collaboration helps us enhance the action and ensures a more stable and
-> effective tool for the community.
-> Thank you for your support!
-
 - [What a successful run means](#what-a-successful-run-means)
 - [Usage](#usage)
   - [Requirements](#requirements)
   - [Basic](#basic)
+  - [Versions](#versions)
   - [Inputs](#inputs)
 - [Examples](#examples)
   - [Scan repo codebase](#scan-repo-codebase)
@@ -62,16 +55,30 @@ steps:
   with:
     path: scancode-inputs
     persist-credentials: false
-- uses: aboutcode-org/scancode-action@beta
+- uses: aboutcode-org/scancode-action@v1
   with:
     pipelines: "scan_codebase"
     output-formats: "json xlsx spdx cyclonedx"
 ```
 
+### Versions
+
+The action is released with [Semantic Versioning](https://semver.org/), see the
+[releases](https://github.com/aboutcode-org/scancode-action/releases):
+
+- `@v1` runs the latest `v1.x.y` release, including new features and fixes, without
+  breaking changes.
+- `@v1.0.0` runs this exact release.
+- `@<full commit SHA>  # v1.0.0` runs this exact commit, the most secure option.
+  [Dependabot](https://docs.github.com/en/code-security/dependabot/working-with-dependabot/keeping-your-actions-up-to-date-with-dependabot)
+  keeps it up to date.
+
+The `alpha`, `beta`, `beta2`, `beta3`, and `v0.1` tags are deprecated: use `@v1`.
+
 ### Inputs
 
 ```yaml
-- uses: aboutcode-org/scancode-action@beta
+- uses: aboutcode-org/scancode-action@v1
   with:
     # Names of the pipelines (comma-separated) and in order.
     # Default is 'scan_codebase'
@@ -128,7 +135,7 @@ steps:
   with:
     path: scancode-inputs
     persist-credentials: false
-- uses: aboutcode-org/scancode-action@beta
+- uses: aboutcode-org/scancode-action@v1
 ```
 
 The files and directories starting with a dot at the root of the inputs, such as
@@ -139,7 +146,7 @@ The files and directories starting with a dot at the root of the inputs, such as
 [Built-in pipelines list](https://scancodeio.readthedocs.io/en/latest/built-in-pipelines.html)
 
 ```yaml
-- uses: aboutcode-org/scancode-action@beta
+- uses: aboutcode-org/scancode-action@v1
   with:
     pipelines: "analyze_docker_image"
     input-urls: "docker://alpine:3.24.4"
@@ -148,7 +155,7 @@ The files and directories starting with a dot at the root of the inputs, such as
 ### Run multiple pipelines
 
 ```yaml
-- uses: aboutcode-org/scancode-action@beta
+- uses: aboutcode-org/scancode-action@v1
   with:
     pipelines: "scan_codebase,find_vulnerabilities"
   env:
@@ -175,7 +182,7 @@ Activate this behavior by enabling `check-compliance` and setting
 `compliance-fail-on-vulnerabilities` to true.
 
 ```yaml
-- uses: aboutcode-org/scancode-action@beta
+- uses: aboutcode-org/scancode-action@v1
   with:
     pipelines: "scan_codebase,find_vulnerabilities"
     check-compliance: true
@@ -190,7 +197,7 @@ Use the `pipeline_name:option1,option2` syntax to select optional steps for the
 `map_deploy_to_develop` pipeline. The option names are case-sensitive.
 
 ```yaml
-- uses: aboutcode-org/scancode-action@beta
+- uses: aboutcode-org/scancode-action@v1
   with:
     pipelines: "map_deploy_to_develop:Java,JavaScript"
 ```
@@ -202,7 +209,7 @@ The supported formats are `json`, `csv`, `xlsx`, `attribution` (HTML notice),
 to review by hand.
 
 ```yaml
-- uses: aboutcode-org/scancode-action@beta
+- uses: aboutcode-org/scancode-action@v1
   with:
     output-formats: "json xlsx spdx cyclonedx"
 ```
@@ -214,7 +221,7 @@ to review by hand.
 ### Provide download URLs inputs
 
 ```yaml
-- uses: aboutcode-org/scancode-action@beta
+- uses: aboutcode-org/scancode-action@v1
   with:
     pipelines: "map_deploy_to_develop"
     input-urls:
@@ -225,7 +232,7 @@ to review by hand.
 For example, to scan the archive of your repository as a package:
 
 ```yaml
-- uses: aboutcode-org/scancode-action@beta
+- uses: aboutcode-org/scancode-action@v1
   with:
     pipelines: "scan_single_package"
     input-urls: "https://github.com/${{ github.repository }}/archive/${{ github.ref }}.zip"
@@ -237,7 +244,7 @@ The supported URL schemes are `http://`, `https://`, `docker://`, and `pkg:`
 ### Check for compliance issues
 
 ```yaml
-- uses: aboutcode-org/scancode-action@beta
+- uses: aboutcode-org/scancode-action@v1
   with:
     check-compliance: true
     compliance-fail-level: "WARNING"
@@ -269,7 +276,7 @@ for the file format. Like `policies.yml`, the file is not used with `input-urls`
 ### Define a custom project name
 
 ```yaml
-- uses: aboutcode-org/scancode-action@beta
+- uses: aboutcode-org/scancode-action@v1
   with:
     project-name: "my-project-name"
 ```
@@ -284,7 +291,7 @@ full image of a pinned release, but you can point it to another image or tag, fo
 example to always run the latest release:
 
 ```yaml
-- uses: aboutcode-org/scancode-action@beta
+- uses: aboutcode-org/scancode-action@v1
   with:
     scancodeio-image: "ghcr.io/aboutcode-org/scancode.io:latest-full"
 ```
@@ -305,7 +312,7 @@ For example, to install the `minecode-pipelines` Python package:
     RUN uv pip install --no-cache --python /opt/scancodeio/.venv/bin/python minecode-pipelines==1.0.1
     EOF
 
-- uses: aboutcode-org/scancode-action@beta
+- uses: aboutcode-org/scancode-action@v1
   with:
     scancodeio-image: "scancodeio-extra-packages"
     pipelines: "mine_pypi"
@@ -338,7 +345,7 @@ binary.
    ```yaml
    map-source-binary:
      needs: build  # Job id from step 1
-     uses: aboutcode-org/scancode-action/.github/workflows/map-deploy-to-develop-template.yml@main
+     uses: aboutcode-org/scancode-action/.github/workflows/map-deploy-to-develop-template.yml@v1
      with:
        artifact-name: binaries  # Name of the artifact uploaded in step 1
        steps: "Python,Java"  # Optional steps, case-sensitive
