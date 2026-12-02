@@ -288,7 +288,17 @@ For example, to install the `minecode-pipelines` Python package:
 - uses: aboutcode-org/scancode-action@beta
   with:
     scancodeio-image: "scancodeio-extra-packages"
+    pipelines: "mine_pypi"
+  env:
+    FEDERATEDCODE_GIT_ACCOUNT_URL: ${{ vars.FEDERATEDCODE_GIT_ACCOUNT_URL }}
+    FEDERATEDCODE_GIT_SERVICE_TOKEN: ${{ secrets.FEDERATEDCODE_GIT_SERVICE_TOKEN }}
+    FEDERATEDCODE_GIT_SERVICE_NAME: ${{ vars.FEDERATEDCODE_GIT_SERVICE_NAME }}
+    FEDERATEDCODE_GIT_SERVICE_EMAIL: ${{ vars.FEDERATEDCODE_GIT_SERVICE_EMAIL }}
 ```
+
+The `mine_*` pipelines push their results to FederatedCode Git repositories, and
+require the `FEDERATEDCODE_GIT_*` environment variables, see the
+[FederatedCode settings](https://scancodeio.readthedocs.io/en/latest/application-settings.html#federatedcode).
 
 > [!WARNING]
 > The installed packages run with access to the workspace, the network, and the

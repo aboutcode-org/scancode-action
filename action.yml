@@ -117,6 +117,10 @@ runs:
           -e VULNERABLECODE_API_KEY \
           -e VULNERABLECODE_USER \
           -e VULNERABLECODE_PASSWORD \
+          -e FEDERATEDCODE_GIT_ACCOUNT_URL \
+          -e FEDERATEDCODE_GIT_SERVICE_TOKEN \
+          -e FEDERATEDCODE_GIT_SERVICE_NAME \
+          -e FEDERATEDCODE_GIT_SERVICE_EMAIL \
           -v "$GITHUB_WORKSPACE:/workspace" \
           "$SCANCODEIO_IMAGE" \
           scanpipe "$@"
