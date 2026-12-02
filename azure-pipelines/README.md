@@ -14,7 +14,7 @@ Run [ScanCode.io](https://github.com/aboutcode-org/scancode.io) pipelines from y
   - [Check for compliance issues](#check-for-compliance-issues)
   - [Define a custom project name](#define-a-custom-project-name)
   - [Use a specific ScanCode.io Docker image](#use-a-specific-scancodeio-docker-image)
-- [Where are the Scan Results?](#where-are-the-scan-results)
+- [Where are the scan results?](#where-are-the-scan-results)
 
 ## Usage
 
@@ -235,7 +235,7 @@ can point it to another image or tag, for example to always run the latest relea
     scancodeioImage: "ghcr.io/aboutcode-org/scancode.io:latest-full"
 ```
 
-## Where are the Scan Results?
+## Where are the scan results?
 
 Upon completion of the pipeline, you can **find the scan results** in the
 **Artifacts** of the pipeline run summary page.
