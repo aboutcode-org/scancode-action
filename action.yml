@@ -132,42 +132,34 @@ runs:
       shell: bash
       run: scanpipe migrate --verbosity 0
 
-    - name: Generate `--pipeline` CLI arguments
-      shell: bash
-      env:
-        INPUT_PIPELINES: ${{ inputs.pipelines }}
-      run: |
-        IFS=',' read -ra PIPELINES <<< "$INPUT_PIPELINES"
-        PIPELINE_CLI_ARGS=""
-        for pipeline in "${PIPELINES[@]}"; do
-          pipeline="$(echo "$pipeline" | tr -d '[:space:]')"
-          PIPELINE_CLI_ARGS+=" --pipeline $pipeline"
-        done
-        echo "PIPELINE_CLI_ARGS=${PIPELINE_CLI_ARGS}" >> "$GITHUB_ENV"
-
-    - name: Generate `--input-url` CLI arguments
-      shell: bash
-      env:
-        INPUT_URLS: ${{ inputs.input-urls }}
-      run: |
-        INPUT_URL_CLI_ARGS=""
-        for url in $INPUT_URLS; do
-          if [[ "$url" =~ ^(https?|docker|pkg): ]]; then
-            INPUT_URL_CLI_ARGS+=" --input-url $url"
-          else
-            echo "::warning::Skipping unsupported URL scheme: $url"
-          fi
-        done
-        echo "INPUT_URL_CLI_ARGS=${INPUT_URL_CLI_ARGS}" >> "$GITHUB_ENV"
-
     - name: Create project
       shell: bash
       env:
         INPUT_PROJECT_NAME: ${{ inputs.project-name }}
+        INPUT_PIPELINES: ${{ inputs.pipelines }}
+        INPUT_URLS: ${{ inputs.input-urls }}
       run: |
-        scanpipe create-project "$INPUT_PROJECT_NAME" \
-          $PIPELINE_CLI_ARGS \
-          $INPUT_URL_CLI_ARGS
+        pipeline_args=()
+        IFS=',' read -ra pipelines <<< "$INPUT_PIPELINES"
+        for pipeline in "${pipelines[@]}"; do
+          pipeline="${pipeline//[[:space:]]/}"
+          if [[ -n "$pipeline" ]]; then
+            pipeline_args+=(--pipeline "$pipeline")
+          fi
+        done
+
+        # Split the URLs on whitespace, without expanding them as file patterns
+        set -o noglob
+        input_url_args=()
+        for url in $INPUT_URLS; do
+          if [[ "$url" =~ ^(https?|docker|pkg): ]]; then
+            input_url_args+=(--input-url "$url")
+          else
+            echo "::warning::Skipping unsupported URL scheme: $url"
+          fi
+        done
+
+        scanpipe create-project "$INPUT_PROJECT_NAME" "${pipeline_args[@]}" "${input_url_args[@]}"
 
     - name: Set project work directory in the environment
       shell: bash
@@ -192,7 +184,7 @@ runs:
         # Prevent path traversal outside the workspace
         REAL_SOURCE=$(realpath -m "$SOURCE_PATH")
         REAL_WORKSPACE=$(realpath "$WORKSPACE")
-        if [[ "$REAL_SOURCE" != "$REAL_WORKSPACE"* ]]; then
+        if [[ "$REAL_SOURCE" != "$REAL_WORKSPACE" && "$REAL_SOURCE" != "$REAL_WORKSPACE"/* ]]; then
           echo "::error::inputs-path resolves outside the workspace. Aborting."
           exit 1
         fi
@@ -201,9 +193,11 @@ runs:
         mkdir -p "$DESTINATION_PATH"
 
         if [ -d "$SOURCE_PATH" ]; then
-          if [ "$(ls -A "$SOURCE_PATH")" ]; then
+          shopt -s nullglob
+          INPUT_FILES=("$SOURCE_PATH"/*)
+          if (( ${#INPUT_FILES[@]} )); then
             echo "Copying contents of directory: $SOURCE_PATH -> $DESTINATION_PATH"
-            cp -r "$SOURCE_PATH"/* "$DESTINATION_PATH"
+            cp -r "${INPUT_FILES[@]}" "$DESTINATION_PATH"
           else
             echo "Input directory '$SOURCE_PATH' is empty, nothing to copy."
           fi
