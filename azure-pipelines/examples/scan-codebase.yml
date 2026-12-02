@@ -4,14 +4,18 @@ resources:
   repositories:
     - repository: scancode-action
       type: github
-      name:  aboutcode-org/scancode-action
+      name: aboutcode-org/scancode-action
       ref: main
+      endpoint: github-service-connection  # Name of your GitHub service connection
+
+pool:
+  vmImage: ubuntu-latest
 
 jobs:
   - job: scan_codebase
     displayName: 'Scan codebase and check for compliance issues'
     steps:
-      - template: azure-pipelines/templates/scancode-template.yml@scancode-action
+      - template: azure-pipelines/scancode-template.yml@scancode-action
         parameters:
           pipelines: 'scan_codebase'
           checkCompliance: true
