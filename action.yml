@@ -35,7 +35,7 @@ inputs:
     default: "false"
   scancodeio-image:
     description: "ScanCode.io Docker image to use."
-    default: "ghcr.io/aboutcode-org/scancode.io:v38.4.0-full@sha256:1a7f26560b19fbcf02bf10b1b492128718474ab3202f7b552dacf98d806a6abd"
+    default: "ghcr.io/aboutcode-org/scancode.io:v38.5.1-full@sha256:d59a10f16fde2357fce1549327fc7ffdc2e85eda74d0b5a732d5c99d84388a6a"
 
 runs:
   using: "composite"
