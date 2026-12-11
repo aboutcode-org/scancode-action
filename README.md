@@ -307,7 +307,7 @@ For example, to install the `minecode-pipelines` Python package:
   shell: bash
   run: |
     docker build --tag scancodeio-extra-packages - << 'EOF'
-    FROM ghcr.io/aboutcode-org/scancode.io:v38.4.0-full
+    FROM ghcr.io/aboutcode-org/scancode.io:v38.5.1-full
     COPY --from=ghcr.io/astral-sh/uv:0.13.12 /uv /usr/local/bin/uv
     RUN uv pip install --no-cache --python /opt/scancodeio/.venv/bin/python minecode-pipelines==1.0.1
     EOF
