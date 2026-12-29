@@ -207,7 +207,10 @@ steps:
     env:
       INPUT_INPUTS_PATH: ${{ parameters.inputsPath }}
 
-  - bash: scanpipe execute --project "$INPUT_PROJECT_NAME" --no-color
+  - bash: |
+      # The logs include names from the scanned code: do not run them as commands
+      echo "##vso[agent.pausecommands]$(openssl rand -hex 16)"
+      scanpipe execute --project "$INPUT_PROJECT_NAME" --no-color
     displayName: "Run the pipelines"
     env:
       INPUT_PROJECT_NAME: ${{ parameters.projectName }}
@@ -216,6 +219,8 @@ steps:
 
   # The outputs are also generated when a pipeline fails, to help with debugging.
   - bash: |
+      # The logs include names from the scanned code: do not run them as commands
+      echo "##vso[agent.pausecommands]$(openssl rand -hex 16)"
       scanpipe output \
         --project "$INPUT_PROJECT_NAME" \
         --format $INPUT_OUTPUT_FORMATS
@@ -235,6 +240,8 @@ steps:
 
   - ${{ if eq(parameters.checkCompliance, true) }}:
     - bash: |
+        # The logs include names from the scanned code: do not run them as commands
+        echo "##vso[agent.pausecommands]$(openssl rand -hex 16)"
         cmd=(
           scanpipe check-compliance
           --project "$INPUT_PROJECT_NAME"
