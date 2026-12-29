@@ -50,7 +50,7 @@ parameters:
 
   - name: scancodeioImage
     type: string
-    default: "ghcr.io/aboutcode-org/scancode.io:v38.5.1-full@sha256:d59a10f16fde2357fce1549327fc7ffdc2e85eda74d0b5a732d5c99d84388a6a"
+    default: "ghcr.io/aboutcode-org/scancode.io:v38.7.0-full@sha256:0b4d8605303af1be64f3cb6cb3804d37a605fd672aef921c3804eed9c31cf91b"
     displayName: "ScanCode.io Docker image"
 
   - name: env
