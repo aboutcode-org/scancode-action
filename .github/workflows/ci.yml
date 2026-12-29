@@ -31,6 +31,11 @@ jobs:
           path: scancode-inputs
           persist-credentials: false
 
+      # Fails the run if this name is run as a workflow command from the logs.
+      - name: Add an input with a workflow command in its name
+        shell: bash
+        run: touch "scancode-inputs/##[add-path]injected"
+
       - uses: ./
 
   check-compliance:
