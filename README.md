@@ -284,6 +284,11 @@ for the file format. Like `policies.yml`, the file is not used with `input-urls`
 Each run of the action in a job requires its own project name. The `scanpipe`
 command remains available in the next steps of the job.
 
+> [!WARNING]
+> The output of `scanpipe` includes names from the scanned code, which GitHub can run as
+> workflow commands. The action prevents it in its own steps. In yours, start with:
+> `echo "::stop-commands::$(openssl rand -hex 16)"`
+
 ### Use a specific ScanCode.io Docker image
 
 The action runs ScanCode.io from a pre-built Docker image. By default, it uses the
