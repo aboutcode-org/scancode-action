@@ -180,6 +180,8 @@ steps:
 
   - bash: |
       echo "##vso[task.setvariable variable=SCANCODEIO_IMAGE]$INPUT_IMAGE"
+      # Reset the value of a previous use of the template in the same job
+      echo "##vso[task.setvariable variable=PIPELINES_SUCCEEDED]false"
     displayName: "Set up environment"
     env:
       INPUT_IMAGE: ${{ parameters.scancodeioImage }}
