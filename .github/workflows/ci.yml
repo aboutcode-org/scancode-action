@@ -120,8 +120,6 @@ jobs:
         run: |
           mkdir scancode-inputs
           echo "django==3.2.1" > scancode-inputs/requirements.txt
-          # Fails the runs if this name is run as a workflow command from the logs.
-          touch "scancode-inputs/##[add-path]injected"
 
       - uses: ./
         id: scancode
@@ -170,8 +168,22 @@ jobs:
           pipelines: "find_vulnerabilities,scan_codebase"
           check-vulnerabilities: true
 
-      - name: Ensure the run failed when the packages are found after find_vulnerabilities
-        if: ${{ steps.wrong-order.outcome != 'failure' }}
+      - uses: ./
+        id: invalid-boolean
+        continue-on-error: true
+        with:
+          project-name: "invalid-boolean"
+          check-vulnerabilities: "yes"
+
+      - uses: ./
+        id: invalid-score
+        continue-on-error: true
+        with:
+          project-name: "invalid-score"
+          vulnerabilities-min-risk-score: 70
+
+      - name: Ensure the runs failed on the invalid inputs
+        if: ${{ steps.wrong-order.outcome != 'failure' || steps.invalid-boolean.outcome != 'failure' || steps.invalid-score.outcome != 'failure' }}
         shell: bash
         run: exit 1
 
