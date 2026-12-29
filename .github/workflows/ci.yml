@@ -120,6 +120,8 @@ jobs:
         run: |
           mkdir scancode-inputs
           echo "django==3.2.1" > scancode-inputs/requirements.txt
+          # Fails the runs if this name is run as a workflow command from the logs.
+          touch "scancode-inputs/##[add-path]injected"
 
       - uses: ./
         id: scancode
@@ -161,14 +163,15 @@ jobs:
           vulnerabilities-exclude-package-types: "deb pypi"
 
       - uses: ./
-        id: missing-pipeline
+        id: wrong-order
         continue-on-error: true
         with:
-          project-name: "missing-pipeline"
+          project-name: "wrong-order"
+          pipelines: "find_vulnerabilities,scan_codebase"
           check-vulnerabilities: true
 
-      - name: Ensure the run failed without the find_vulnerabilities pipeline
-        if: ${{ steps.missing-pipeline.outcome != 'failure' }}
+      - name: Ensure the run failed when the packages are found after find_vulnerabilities
+        if: ${{ steps.wrong-order.outcome != 'failure' }}
         shell: bash
         run: exit 1
 

@@ -220,7 +220,7 @@ steps:
         -e FEDERATEDCODE_GIT_SERVICE_EMAIL \
         -v "$PIPELINE_WORKSPACE:/workspace" \
         "$SCANCODEIO_IMAGE" \
-        scanpipe "$@" 2>&1 | sed --unbuffered 's/##vso\[/##vso [/g'
+        scanpipe "$@" 2>&1 | sed --unbuffered 's/##vso\[/# #vso[/g'
       EOF
       chmod +x "$AGENT_TEMPDIRECTORY/scanpipe"
       echo "##vso[task.prependpath]$AGENT_TEMPDIRECTORY"
@@ -254,7 +254,7 @@ steps:
       INPUT_URLS: ${{ parameters.inputUrls }}
 
   - bash: |
-      project_status=$(scanpipe status --project "$INPUT_PROJECT_NAME")
+      project_status=$(scanpipe status --project "$INPUT_PROJECT_NAME") || { echo "$project_status"; exit 1; }
       container_work_dir=$(echo "$project_status" | grep -oP 'Work directory:\s*\K[^\n]+')
       host_work_dir="$PIPELINE_WORKSPACE${container_work_dir#/workspace}"
       echo "##vso[task.setvariable variable=PROJECT_WORK_DIRECTORY]$host_work_dir"
@@ -263,6 +263,7 @@ steps:
       INPUT_PROJECT_NAME: ${{ parameters.projectName }}
 
   - bash: |
+      set -o pipefail
       SOURCE_PATH="$INPUT_INPUTS_PATH"
 
       # Prevent path traversal outside the workspace
@@ -276,12 +277,13 @@ steps:
       DESTINATION_PATH="$PROJECT_WORK_DIRECTORY/input/"
       mkdir -p "$DESTINATION_PATH"
 
+      # The errors include names from the scanned code: do not run them as commands
       if [ -d "$SOURCE_PATH" ]; then
         if [ "$(ls -A "$SOURCE_PATH")" ]; then
-          cp -r "$SOURCE_PATH"/* "$DESTINATION_PATH"
+          cp -r "$SOURCE_PATH"/* "$DESTINATION_PATH" 2>&1 | sed --unbuffered 's/##vso\[/# #vso[/g'
         fi
       elif [ -f "$SOURCE_PATH" ]; then
-        cp "$SOURCE_PATH" "$DESTINATION_PATH"
+        cp "$SOURCE_PATH" "$DESTINATION_PATH" 2>&1 | sed --unbuffered 's/##vso\[/# #vso[/g'
       fi
     displayName: "Copy input files to project work directory"
     env:
