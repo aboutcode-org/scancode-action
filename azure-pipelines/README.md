@@ -93,7 +93,7 @@ The `refs/tags/v1` ref runs the latest `v1.x.y` release, see
     # Check for known vulnerabilities in the discovered packages and dependencies.
     # Exits with a non-zero status if a vulnerability matches all the provided
     # vulnerabilities* criteria, any vulnerability without criteria.
-    # Requires find_vulnerabilities as the last pipeline.
+    # Requires the find_vulnerabilities pipeline, after the ones finding the packages.
     # Default is false
     checkVulnerabilities:
 

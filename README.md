@@ -120,7 +120,7 @@ The `alpha`, `beta`, `beta2`, `beta3`, and `v0.1` tags are deprecated: use `@v1`
     # Check for known vulnerabilities in the discovered packages and dependencies.
     # Exits with a non-zero status if a vulnerability matches all the provided
     # vulnerabilities-* criteria, any vulnerability without criteria.
-    # Requires find_vulnerabilities as the last pipeline.
+    # Requires the find_vulnerabilities pipeline, after the ones finding the packages.
     # Default is false
     check-vulnerabilities:
 

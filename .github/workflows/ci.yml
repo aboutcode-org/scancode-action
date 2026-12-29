@@ -160,6 +160,18 @@ jobs:
           vulnerabilities-ignore-unscored: true
           vulnerabilities-exclude-package-types: "deb pypi"
 
+      - uses: ./
+        id: missing-pipeline
+        continue-on-error: true
+        with:
+          project-name: "missing-pipeline"
+          check-vulnerabilities: true
+
+      - name: Ensure the run failed without the find_vulnerabilities pipeline
+        if: ${{ steps.missing-pipeline.outcome != 'failure' }}
+        shell: bash
+        run: exit 1
+
   analyze-docker-image:
     name: Analyze a Docker image
     runs-on: ubuntu-24.04

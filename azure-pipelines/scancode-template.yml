@@ -132,8 +132,8 @@ steps:
       fi
 
       # The vulnerabilities check runs last: catch its errors before the scan
-      if [[ "${INPUT_CHECK_VULNERABILITIES,,}" == "true" && ! "$INPUT_PIPELINES" =~ find_vulnerabilities[[:space:]]*$ ]]; then
-        echo "checkVulnerabilities requires find_vulnerabilities as the last pipeline"
+      if [[ "${INPUT_CHECK_VULNERABILITIES,,}" == "true" && ! "$INPUT_PIPELINES" =~ ,[[:space:]]*find_vulnerabilities[[:space:]]*(,|$) ]]; then
+        echo "checkVulnerabilities requires the find_vulnerabilities pipeline, after the ones finding the packages"
         exit 1
       fi
 
@@ -157,8 +157,8 @@ steps:
         exit 1
       fi
 
-      # PURL types: alphanumeric, dots, plus signs, hyphens
-      if [[ ! "$INPUT_EXCLUDE_PACKAGE_TYPES" =~ ^[a-zA-Z0-9.+[:space:]-]*$ ]]; then
+      # PURL types: lowercase alphanumeric, dots, plus signs, hyphens
+      if [[ ! "$INPUT_EXCLUDE_PACKAGE_TYPES" =~ ^[a-z0-9.+[:space:]-]*$ ]]; then
         echo "Invalid vulnerabilitiesExcludePackageTypes"
         exit 1
       fi
@@ -201,7 +201,8 @@ steps:
       # Provided by name, so the value is not visible in the command line
       SECRET_KEY="$(openssl rand -base64 32)"
       export SECRET_KEY
-      exec docker run --rm \
+      # The logs include names from the scanned code: do not run them as commands
+      docker run --rm \
         --network host \
         --user "$(id -u):$(id -g)" \
         --cap-drop ALL \
@@ -219,7 +220,7 @@ steps:
         -e FEDERATEDCODE_GIT_SERVICE_EMAIL \
         -v "$PIPELINE_WORKSPACE:/workspace" \
         "$SCANCODEIO_IMAGE" \
-        scanpipe "$@"
+        scanpipe "$@" 2>&1 | sed --unbuffered 's/##vso\[/##vso [/g'
       EOF
       chmod +x "$AGENT_TEMPDIRECTORY/scanpipe"
       echo "##vso[task.prependpath]$AGENT_TEMPDIRECTORY"
@@ -241,7 +242,7 @@ steps:
         if [[ "$url" =~ ^(https?|docker|pkg): ]]; then
           input_url_args+=(--input-url "$url")
         else
-          echo "Skipping unsupported URL scheme: $url"
+          echo "Skipping an input URL with an unsupported scheme"
         fi
       done
 
@@ -272,8 +273,6 @@ steps:
         exit 1
       fi
 
-      # The logs include names from the scanned code: do not run them as commands
-      echo "##vso[agent.pausecommands]$(openssl rand -hex 16)"
       DESTINATION_PATH="$PROJECT_WORK_DIRECTORY/input/"
       mkdir -p "$DESTINATION_PATH"
 
@@ -288,10 +287,7 @@ steps:
     env:
       INPUT_INPUTS_PATH: ${{ parameters.inputsPath }}
 
-  - bash: |
-      # The logs include names from the scanned code: do not run them as commands
-      echo "##vso[agent.pausecommands]$(openssl rand -hex 16)"
-      scanpipe execute --project "$INPUT_PROJECT_NAME" --no-color
+  - bash: scanpipe execute --project "$INPUT_PROJECT_NAME" --no-color
     displayName: "Run the pipelines"
     env:
       INPUT_PROJECT_NAME: ${{ parameters.projectName }}
@@ -300,8 +296,6 @@ steps:
 
   # The outputs are also generated when a pipeline fails, to help with debugging.
   - bash: |
-      # The logs include names from the scanned code: do not run them as commands
-      echo "##vso[agent.pausecommands]$(openssl rand -hex 16)"
       scanpipe output \
         --project "$INPUT_PROJECT_NAME" \
         --format $INPUT_OUTPUT_FORMATS
@@ -321,8 +315,6 @@ steps:
 
   - ${{ if eq(parameters.checkCompliance, true) }}:
     - bash: |
-        # The logs include names from the scanned code: do not run them as commands
-        echo "##vso[agent.pausecommands]$(openssl rand -hex 16)"
         cmd=(
           scanpipe check-compliance
           --project "$INPUT_PROJECT_NAME"
@@ -343,8 +335,6 @@ steps:
   - ${{ if eq(parameters.checkVulnerabilities, true) }}:
     # Also executed when a previous step fails, to report all the issues at once.
     - bash: |
-        # The logs include names from the scanned code: do not run them as commands
-        echo "##vso[agent.pausecommands]$(openssl rand -hex 16)"
         cmd=(
           scanpipe check-vulnerabilities
           --project "$INPUT_PROJECT_NAME"

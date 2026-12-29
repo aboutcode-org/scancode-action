@@ -38,7 +38,7 @@ inputs:
       Check for known vulnerabilities in the discovered packages and dependencies.
       Exits with a non-zero status if a vulnerability matches all the provided
       vulnerabilities-* criteria, any vulnerability without criteria.
-      Requires find_vulnerabilities as the last pipeline.
+      Requires the find_vulnerabilities pipeline, after the ones finding the packages.
     default: "false"
   vulnerabilities-min-risk-score:
     description: "Fail only on a risk score of at least this value, from 0 to 10."
@@ -111,8 +111,8 @@ runs:
         fi
 
         # The vulnerabilities check runs last: catch its errors before the scan
-        if [[ "$INPUT_CHECK_VULNERABILITIES" == "true" && ! "$INPUT_PIPELINES" =~ find_vulnerabilities[[:space:]]*$ ]]; then
-          echo "::error::check-vulnerabilities requires find_vulnerabilities as the last pipeline"
+        if [[ "$INPUT_CHECK_VULNERABILITIES" == "true" && ! "$INPUT_PIPELINES" =~ ,[[:space:]]*find_vulnerabilities[[:space:]]*(,|$) ]]; then
+          echo "::error::check-vulnerabilities requires the find_vulnerabilities pipeline, after the ones finding the packages"
           exit 1
         fi
 
@@ -136,8 +136,8 @@ runs:
           exit 1
         fi
 
-        # PURL types: alphanumeric, dots, plus signs, hyphens
-        if [[ ! "$INPUT_EXCLUDE_PACKAGE_TYPES" =~ ^[a-zA-Z0-9.+[:space:]-]*$ ]]; then
+        # PURL types: lowercase alphanumeric, dots, plus signs, hyphens
+        if [[ ! "$INPUT_EXCLUDE_PACKAGE_TYPES" =~ ^[a-z0-9.+[:space:]-]*$ ]]; then
           echo "::error::Invalid vulnerabilities-exclude-package-types: $INPUT_EXCLUDE_PACKAGE_TYPES"
           exit 1
         fi
@@ -221,6 +221,8 @@ runs:
           fi
         done
 
+        # The logs include names from the scanned code: do not run them as commands
+        echo "::stop-commands::$(openssl rand -hex 16)"
         scanpipe create-project "$INPUT_PROJECT_NAME" "${pipeline_args[@]}" "${input_url_args[@]}"
 
     - name: Set project work directory in the environment
