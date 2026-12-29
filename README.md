@@ -36,8 +36,7 @@ own policies. To fail the run on issues:
 
 - Provide license policies and enable `check-compliance`, see
   [Check for compliance issues](#check-for-compliance-issues).
-- Add the `find_vulnerabilities` pipeline and enable
-  `compliance-fail-on-vulnerabilities`, see
+- Add the `find_vulnerabilities` pipeline and enable `check-vulnerabilities`, see
   [Fail on known vulnerabilities](#fail-on-known-vulnerabilities).
 
 ## Usage
@@ -118,6 +117,38 @@ The `alpha`, `beta`, `beta2`, `beta3`, and `v0.1` tags are deprecated: use `@v1`
     # Default is false
     compliance-fail-on-vulnerabilities:
 
+    # Check for known vulnerabilities in the discovered packages and dependencies.
+    # Exits with a non-zero status if a vulnerability matches all the provided
+    # vulnerabilities-* criteria, any vulnerability without criteria.
+    # Requires the find_vulnerabilities pipeline, after the ones finding the packages.
+    # Default is false
+    check-vulnerabilities:
+
+    # Fail only on a risk score of at least this value, from 0 to 10.
+    vulnerabilities-min-risk-score:
+
+    # Fail only on an exploitability of at least this value, from 0 to 2.
+    vulnerabilities-min-exploitability:
+
+    # Fail only on a weighted severity of at least this value, from 0 to 10.
+    vulnerabilities-min-weighted-severity:
+
+    # Fail only on an SSVC decision of at least this priority.
+    # Options: Track, Track*, Attend, Act.
+    vulnerabilities-min-ssvc-decision:
+
+    # Do not fail on the vulnerabilities without a fixed version available.
+    # Default is false
+    vulnerabilities-only-fixed:
+
+    # Do not fail on the vulnerabilities without a value for one of the provided
+    # vulnerabilities-min-* criteria.
+    # Default is false
+    vulnerabilities-ignore-unscored:
+
+    # Do not fail on the packages of these PURL types (space-separated).
+    vulnerabilities-exclude-package-types:
+
     # ScanCode.io Docker image to use.
     # Default is the full image of a pinned ScanCode.io release
     scancodeio-image:
@@ -176,17 +207,56 @@ For details on setting up and configuring your own instance, please refer to the
 
 #### Fail on known vulnerabilities
 
-When enabled, the workflow will fail if any known vulnerabilities are found in the
-project's discovered packages or dependencies.
-Activate this behavior by enabling `check-compliance` and setting
-`compliance-fail-on-vulnerabilities` to true.
+Enable `check-vulnerabilities` to fail the workflow on the known vulnerabilities of the
+discovered packages and dependencies. The report in the logs lists them by package, with
+their risk score and the versions fixing them.
+
+By default, any vulnerability fails the workflow. Use the `vulnerabilities-*` inputs to
+fail only on the ones that matter to you: a vulnerability has to match all of them.
+For example, to fail when an exploit is published or known, and a fix is available:
 
 ```yaml
 - uses: aboutcode-org/scancode-action@v1
   with:
     pipelines: "scan_codebase,find_vulnerabilities"
-    check-compliance: true
-    compliance-fail-on-vulnerabilities: true
+    check-vulnerabilities: true
+    vulnerabilities-min-exploitability: 1
+    vulnerabilities-only-fixed: true
+  env:
+    VULNERABLECODE_URL: https://public.vulnerablecode.io/
+```
+
+A vulnerability without a score fails the workflow whatever the minimum values, unless
+`vulnerabilities-ignore-unscored` is enabled. See the
+[check-vulnerabilities documentation](https://scancodeio.readthedocs.io/en/latest/command-line-interface.html#cli-check-vulnerabilities)
+for the details of each criterion.
+
+> [!NOTE]
+> A custom `scancodeio-image` needs to be based on ScanCode.io v38.7.0 or later.
+
+The `compliance-fail-on-vulnerabilities` input of `check-compliance` remains available,
+to fail on any vulnerability.
+
+#### Check a Docker image for vulnerabilities
+
+Build and save the image in the inputs directory, then run the `analyze_docker_image`
+pipeline. In this example, the vulnerabilities of the Debian packages are reported, but
+only the ones of the application packages fail the workflow:
+
+```yaml
+steps:
+- uses: actions/checkout@v7
+  with:
+    persist-credentials: false
+- run: |
+    docker build --tag my-image .
+    mkdir scancode-inputs
+    docker save my-image --output scancode-inputs/my-image.tar
+- uses: aboutcode-org/scancode-action@v1
+  with:
+    pipelines: "analyze_docker_image,find_vulnerabilities"
+    check-vulnerabilities: true
+    vulnerabilities-exclude-package-types: "deb"
   env:
     VULNERABLECODE_URL: https://public.vulnerablecode.io/
 ```
@@ -257,6 +327,7 @@ for the file format.
 
 > [!IMPORTANT]
 > Without a `policies.yml` file, there is nothing to check and the run succeeds.
+> With an invalid one, the run fails.
 > The file is not used with `input-urls`, as the `inputs-path` content is not copied.
 
 The `compliance-fail-level` sets the compliance alerts that fail the run:
@@ -307,7 +378,7 @@ For example, to install the `minecode-pipelines` Python package:
   shell: bash
   run: |
     docker build --tag scancodeio-extra-packages - << 'EOF'
-    FROM ghcr.io/aboutcode-org/scancode.io:v38.5.1-full
+    FROM ghcr.io/aboutcode-org/scancode.io:v38.7.0-full@sha256:0b4d8605303af1be64f3cb6cb3804d37a605fd672aef921c3804eed9c31cf91b
     COPY --from=ghcr.io/astral-sh/uv:0.13.12 /uv /usr/local/bin/uv
     RUN uv pip install --no-cache --python /opt/scancodeio/.venv/bin/python minecode-pipelines==1.0.1
     EOF
