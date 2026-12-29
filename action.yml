@@ -227,6 +227,8 @@ runs:
           fi
         done
 
+        # The logs include names from the scanned code: do not run them as commands
+        echo "::stop-commands::$(openssl rand -hex 16)"
         scanpipe create-project "$INPUT_PROJECT_NAME" "${pipeline_args[@]}" "${input_url_args[@]}"
 
     - name: Set project work directory in the environment
@@ -257,6 +259,8 @@ runs:
           exit 1
         fi
 
+        # The logs include names from the scanned code: do not run them as commands
+        echo "::stop-commands::$(openssl rand -hex 16)"
         DESTINATION_PATH="${PROJECT_WORK_DIRECTORY}/input/"
         mkdir -p "$DESTINATION_PATH"
 
@@ -281,7 +285,10 @@ runs:
       shell: bash
       env:
         INPUT_PROJECT_NAME: ${{ inputs.project-name }}
-      run: scanpipe execute --project "$INPUT_PROJECT_NAME" --no-color
+      run: |
+        # The logs include names from the scanned code: do not run them as commands
+        echo "::stop-commands::$(openssl rand -hex 16)"
+        scanpipe execute --project "$INPUT_PROJECT_NAME" --no-color
 
     # The outputs are also generated when a pipeline fails, to help with debugging.
     - name: Generate outputs
@@ -291,6 +298,8 @@ runs:
         INPUT_PROJECT_NAME: ${{ inputs.project-name }}
         INPUT_OUTPUT_FORMATS: ${{ inputs.output-formats }}
       run: |
+        # The logs include names from the scanned code: do not run them as commands
+        echo "::stop-commands::$(openssl rand -hex 16)"
         scanpipe output \
           --project "$INPUT_PROJECT_NAME" \
           --format $INPUT_OUTPUT_FORMATS
@@ -312,6 +321,8 @@ runs:
         INPUT_FAIL_LEVEL: ${{ inputs.compliance-fail-level }}
         INPUT_FAIL_ON_VULNS: ${{ inputs.compliance-fail-on-vulnerabilities }}
       run: |
+        # The logs include names from the scanned code: do not run them as commands
+        echo "::stop-commands::$(openssl rand -hex 16)"
         cmd=(
           scanpipe check-compliance
           --project "$INPUT_PROJECT_NAME"

@@ -54,6 +54,8 @@ jobs:
       - name: Prepare D2D inputs
         shell: bash
         run: |
+          # The errors include names from the artifact: do not run them as commands
+          echo "::stop-commands::$(openssl rand -hex 16)"
           for file in scancode-inputs/*; do
             base=$(basename "$file")
             mv "$file" "scancode-inputs/to_$base"

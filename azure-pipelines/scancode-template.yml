@@ -111,22 +111,23 @@ parameters:
     displayName: "Not used"
 
 steps:
+  # The invalid values are not shown: the agent would run the commands they include.
   - bash: |
       # Docker image ref: registry/name:tag or registry/name@sha256:digest
       if [[ ! "$INPUT_IMAGE" =~ ^[a-zA-Z0-9./_:@-]+$ ]]; then
-        echo "Invalid image name: $INPUT_IMAGE"
+        echo "Invalid image name"
         exit 1
       fi
 
       # Project name: alphanumeric, spaces, hyphens, underscores, dots
       if [[ ! "$INPUT_PROJECT_NAME" =~ ^[a-zA-Z0-9[:space:]._-]+$ ]]; then
-        echo "Invalid project name: $INPUT_PROJECT_NAME"
+        echo "Invalid project name"
         exit 1
       fi
 
       # Pipeline names: alphanumeric, underscores, commas, colons
       if [[ ! "$INPUT_PIPELINES" =~ ^[a-zA-Z0-9_,:[:space:]]+$ ]]; then
-        echo "Invalid pipelines value: $INPUT_PIPELINES"
+        echo "Invalid pipelines value"
         exit 1
       fi
 
@@ -202,7 +203,8 @@ steps:
       # Provided by name, so the value is not visible in the command line
       SECRET_KEY="$(openssl rand -base64 32)"
       export SECRET_KEY
-      exec docker run --rm \
+      # The logs include names from the scanned code: do not run them as commands
+      docker run --rm \
         --network host \
         --user "$(id -u):$(id -g)" \
         --cap-drop ALL \
@@ -220,7 +222,7 @@ steps:
         -e FEDERATEDCODE_GIT_SERVICE_EMAIL \
         -v "$PIPELINE_WORKSPACE:/workspace" \
         "$SCANCODEIO_IMAGE" \
-        scanpipe "$@"
+        scanpipe "$@" 2>&1 | sed --unbuffered 's/##vso\[/# #vso[/g'
       EOF
       chmod +x "$AGENT_TEMPDIRECTORY/scanpipe"
       echo "##vso[task.prependpath]$AGENT_TEMPDIRECTORY"
@@ -242,7 +244,7 @@ steps:
         if [[ "$url" =~ ^(https?|docker|pkg): ]]; then
           input_url_args+=(--input-url "$url")
         else
-          echo "Skipping unsupported URL scheme: $url"
+          echo "Skipping an input URL with an unsupported scheme"
         fi
       done
 
@@ -254,7 +256,7 @@ steps:
       INPUT_URLS: ${{ parameters.inputUrls }}
 
   - bash: |
-      project_status=$(scanpipe status --project "$INPUT_PROJECT_NAME")
+      project_status=$(scanpipe status --project "$INPUT_PROJECT_NAME") || { echo "$project_status"; exit 1; }
       container_work_dir=$(echo "$project_status" | grep -oP 'Work directory:\s*\K[^\n]+')
       host_work_dir="$PIPELINE_WORKSPACE${container_work_dir#/workspace}"
       echo "##vso[task.setvariable variable=PROJECT_WORK_DIRECTORY]$host_work_dir"
@@ -263,6 +265,7 @@ steps:
       INPUT_PROJECT_NAME: ${{ parameters.projectName }}
 
   - bash: |
+      set -o pipefail
       SOURCE_PATH="$INPUT_INPUTS_PATH"
 
       # Prevent path traversal outside the workspace
@@ -276,12 +279,13 @@ steps:
       DESTINATION_PATH="$PROJECT_WORK_DIRECTORY/input/"
       mkdir -p "$DESTINATION_PATH"
 
+      # The errors include names from the scanned code: do not run them as commands
       if [ -d "$SOURCE_PATH" ]; then
         if [ "$(ls -A "$SOURCE_PATH")" ]; then
-          cp -r "$SOURCE_PATH"/* "$DESTINATION_PATH"
+          cp -r "$SOURCE_PATH"/* "$DESTINATION_PATH" 2>&1 | sed --unbuffered 's/##vso\[/# #vso[/g'
         fi
       elif [ -f "$SOURCE_PATH" ]; then
-        cp "$SOURCE_PATH" "$DESTINATION_PATH"
+        cp "$SOURCE_PATH" "$DESTINATION_PATH" 2>&1 | sed --unbuffered 's/##vso\[/# #vso[/g'
       fi
     displayName: "Copy input files to project work directory"
     env:
