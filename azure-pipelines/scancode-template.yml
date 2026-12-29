@@ -111,48 +111,55 @@ parameters:
     displayName: "Not used"
 
 steps:
+  # The invalid values are not shown: the agent would run the commands they include.
   - bash: |
       # Docker image ref: registry/name:tag or registry/name@sha256:digest
       if [[ ! "$INPUT_IMAGE" =~ ^[a-zA-Z0-9./_:@-]+$ ]]; then
-        echo "Invalid image name: $INPUT_IMAGE"
+        echo "Invalid image name"
         exit 1
       fi
 
       # Project name: alphanumeric, spaces, hyphens, underscores, dots
       if [[ ! "$INPUT_PROJECT_NAME" =~ ^[a-zA-Z0-9[:space:]._-]+$ ]]; then
-        echo "Invalid project name: $INPUT_PROJECT_NAME"
+        echo "Invalid project name"
         exit 1
       fi
 
       # Pipeline names: alphanumeric, underscores, commas, colons
       if [[ ! "$INPUT_PIPELINES" =~ ^[a-zA-Z0-9_,:[:space:]]+$ ]]; then
-        echo "Invalid pipelines value: $INPUT_PIPELINES"
+        echo "Invalid pipelines value"
         exit 1
       fi
 
       # The vulnerabilities check runs last: catch its errors before the scan
-      if [[ "${INPUT_CHECK_VULNERABILITIES,,}" == "true" && "$INPUT_PIPELINES" != *find_vulnerabilities* ]]; then
-        echo "checkVulnerabilities requires the find_vulnerabilities pipeline"
+      if [[ "${INPUT_CHECK_VULNERABILITIES,,}" == "true" && ! "$INPUT_PIPELINES" =~ find_vulnerabilities[[:space:]]*$ ]]; then
+        echo "checkVulnerabilities requires find_vulnerabilities as the last pipeline"
         exit 1
       fi
 
-      # Scores: from 0 to 10, with optional decimals
-      for score in "$INPUT_MIN_RISK_SCORE" "$INPUT_MIN_EXPLOITABILITY" "$INPUT_MIN_WEIGHTED_SEVERITY"; do
+      # Exploitability: from 0 to 2, with optional decimals
+      if [[ ! "$INPUT_MIN_EXPLOITABILITY" =~ ^([01](\.[0-9]+)?|2(\.0+)?)?$ ]]; then
+        echo "Invalid vulnerabilitiesMinExploitability"
+        exit 1
+      fi
+
+      # Risk score and weighted severity: from 0 to 10, with optional decimals
+      for score in "$INPUT_MIN_RISK_SCORE" "$INPUT_MIN_WEIGHTED_SEVERITY"; do
         if [[ ! "$score" =~ ^([0-9](\.[0-9]+)?|10(\.0+)?)?$ ]]; then
-          echo "Invalid minimum score: $score"
+          echo "Invalid minimum score"
           exit 1
         fi
       done
 
       # SSVC decision: only known values
       if [[ ! "$INPUT_MIN_SSVC_DECISION" =~ ^(Track\*?|Attend|Act)?$ ]]; then
-        echo "Invalid vulnerabilitiesMinSsvcDecision: $INPUT_MIN_SSVC_DECISION"
+        echo "Invalid vulnerabilitiesMinSsvcDecision"
         exit 1
       fi
 
       # PURL types: alphanumeric, dots, plus signs, hyphens
       if [[ ! "$INPUT_EXCLUDE_PACKAGE_TYPES" =~ ^[a-zA-Z0-9.+[:space:]-]*$ ]]; then
-        echo "Invalid vulnerabilitiesExcludePackageTypes: $INPUT_EXCLUDE_PACKAGE_TYPES"
+        echo "Invalid vulnerabilitiesExcludePackageTypes"
         exit 1
       fi
 
@@ -265,6 +272,8 @@ steps:
         exit 1
       fi
 
+      # The logs include names from the scanned code: do not run them as commands
+      echo "##vso[agent.pausecommands]$(openssl rand -hex 16)"
       DESTINATION_PATH="$PROJECT_WORK_DIRECTORY/input/"
       mkdir -p "$DESTINATION_PATH"
 
@@ -332,7 +341,7 @@ steps:
         INPUT_FAIL_ON_VULNS: ${{ parameters.complianceFailOnVulnerabilities }}
 
   - ${{ if eq(parameters.checkVulnerabilities, true) }}:
-    # Also executed when the compliance check fails, to report all the issues at once.
+    # Also executed when a previous step fails, to report all the issues at once.
     - bash: |
         # The logs include names from the scanned code: do not run them as commands
         echo "##vso[agent.pausecommands]$(openssl rand -hex 16)"

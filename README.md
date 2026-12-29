@@ -120,7 +120,7 @@ The `alpha`, `beta`, `beta2`, `beta3`, and `v0.1` tags are deprecated: use `@v1`
     # Check for known vulnerabilities in the discovered packages and dependencies.
     # Exits with a non-zero status if a vulnerability matches all the provided
     # vulnerabilities-* criteria, any vulnerability without criteria.
-    # Requires the find_vulnerabilities pipeline.
+    # Requires find_vulnerabilities as the last pipeline.
     # Default is false
     check-vulnerabilities:
 
@@ -378,7 +378,7 @@ For example, to install the `minecode-pipelines` Python package:
   shell: bash
   run: |
     docker build --tag scancodeio-extra-packages - << 'EOF'
-    FROM ghcr.io/aboutcode-org/scancode.io:v38.7.0-full
+    FROM ghcr.io/aboutcode-org/scancode.io:v38.7.0-full@sha256:0b4d8605303af1be64f3cb6cb3804d37a605fd672aef921c3804eed9c31cf91b
     COPY --from=ghcr.io/astral-sh/uv:0.13.12 /uv /usr/local/bin/uv
     RUN uv pip install --no-cache --python /opt/scancodeio/.venv/bin/python minecode-pipelines==1.0.1
     EOF
