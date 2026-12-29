@@ -102,6 +102,60 @@ jobs:
         env:
           VULNERABLECODE_URL: https://public.vulnerablecode.io/
 
+  check-vulnerabilities:
+    name: Fail the run on vulnerabilities matching the criteria
+    runs-on: ubuntu-24.04
+    env:
+      VULNERABLECODE_URL: https://public.vulnerablecode.io/
+    steps:
+      - name: Get the action.yml from the current branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          sparse-checkout: action.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Create inputs with a vulnerable package
+        shell: bash
+        run: |
+          mkdir scancode-inputs
+          echo "django==3.2.1" > scancode-inputs/requirements.txt
+
+      - uses: ./
+        id: scancode
+        continue-on-error: true
+        with:
+          project-name: "failing"
+          pipelines: "scan_codebase,find_vulnerabilities"
+          check-vulnerabilities: true
+          vulnerabilities-min-risk-score: 1
+          vulnerabilities-min-exploitability: 0.5
+          vulnerabilities-only-fixed: true
+          vulnerabilities-ignore-unscored: true
+
+      - name: Ensure the run failed on the vulnerabilities
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.scancode.outcome }}
+        run: |
+          if [[ "$OUTCOME" != "failure" ]]; then
+            echo "::error::The run did not fail on the vulnerable package."
+            exit 1
+          fi
+
+          # The run can fail for another reason: check the vulnerabilities are found.
+          scanpipe check-vulnerabilities --project failing > check-vulnerabilities.log 2>&1 || true
+          cat check-vulnerabilities.log
+          grep --quiet "pkg:pypi/django@3.2.1" check-vulnerabilities.log
+
+      - name: Ensure the run succeeds when the vulnerable package is excluded
+        uses: ./
+        with:
+          project-name: "excluded"
+          pipelines: "scan_codebase,find_vulnerabilities"
+          check-vulnerabilities: true
+          vulnerabilities-exclude-package-types: "deb pypi"
+
   analyze-docker-image:
     name: Analyze a Docker image
     runs-on: ubuntu-24.04

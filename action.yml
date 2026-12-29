@@ -33,6 +33,38 @@ inputs:
       Exit with a non-zero status if known vulnerabilities are detected in discovered
       packages and dependencies.
     default: "false"
+  check-vulnerabilities:
+    description: |
+      Check for known vulnerabilities in the discovered packages and dependencies.
+      Exits with a non-zero status if a vulnerability matches all the provided
+      vulnerabilities-* criteria, any vulnerability without criteria.
+      Requires the find_vulnerabilities pipeline.
+    default: "false"
+  vulnerabilities-min-risk-score:
+    description: "Fail only on a risk score of at least this value, from 0 to 10."
+    default: ""
+  vulnerabilities-min-exploitability:
+    description: "Fail only on an exploitability of at least this value, from 0 to 2."
+    default: ""
+  vulnerabilities-min-weighted-severity:
+    description: "Fail only on a weighted severity of at least this value, from 0 to 10."
+    default: ""
+  vulnerabilities-min-ssvc-decision:
+    description: |
+      Fail only on an SSVC decision of at least this priority.
+      Options: Track, Track*, Attend, Act.
+    default: ""
+  vulnerabilities-only-fixed:
+    description: "Do not fail on the vulnerabilities without a fixed version available."
+    default: "false"
+  vulnerabilities-ignore-unscored:
+    description: |
+      Do not fail on the vulnerabilities without a value for one of the provided
+      vulnerabilities-min-* criteria.
+    default: "false"
+  vulnerabilities-exclude-package-types:
+    description: "Do not fail on the packages of these PURL types (space-separated)."
+    default: ""
   scancodeio-image:
     description: "ScanCode.io Docker image to use."
     default: "ghcr.io/aboutcode-org/scancode.io:v38.7.0-full@sha256:0b4d8605303af1be64f3cb6cb3804d37a605fd672aef921c3804eed9c31cf91b"
@@ -47,6 +79,12 @@ runs:
         INPUT_PROJECT_NAME: ${{ inputs.project-name }}
         INPUT_FAIL_LEVEL: ${{ inputs.compliance-fail-level }}
         INPUT_PIPELINES: ${{ inputs.pipelines }}
+        INPUT_CHECK_VULNERABILITIES: ${{ inputs.check-vulnerabilities }}
+        INPUT_MIN_RISK_SCORE: ${{ inputs.vulnerabilities-min-risk-score }}
+        INPUT_MIN_EXPLOITABILITY: ${{ inputs.vulnerabilities-min-exploitability }}
+        INPUT_MIN_WEIGHTED_SEVERITY: ${{ inputs.vulnerabilities-min-weighted-severity }}
+        INPUT_MIN_SSVC_DECISION: ${{ inputs.vulnerabilities-min-ssvc-decision }}
+        INPUT_EXCLUDE_PACKAGE_TYPES: ${{ inputs.vulnerabilities-exclude-package-types }}
       run: |
         # Docker image ref: registry/name:tag or registry/name@sha256:digest
         if [[ ! "$INPUT_IMAGE" =~ ^[a-zA-Z0-9./_:@-]+$ ]]; then
@@ -69,6 +107,32 @@ runs:
         # Pipeline names: alphanumeric, underscores, commas, colons
         if [[ ! "$INPUT_PIPELINES" =~ ^[a-zA-Z0-9_,:[:space:]]+$ ]]; then
           echo "::error::Invalid pipelines value: $INPUT_PIPELINES"
+          exit 1
+        fi
+
+        # The vulnerabilities check runs last: catch its errors before the scan
+        if [[ "$INPUT_CHECK_VULNERABILITIES" == "true" && "$INPUT_PIPELINES" != *find_vulnerabilities* ]]; then
+          echo "::error::check-vulnerabilities requires the find_vulnerabilities pipeline"
+          exit 1
+        fi
+
+        # Scores: from 0 to 10, with optional decimals
+        for score in "$INPUT_MIN_RISK_SCORE" "$INPUT_MIN_EXPLOITABILITY" "$INPUT_MIN_WEIGHTED_SEVERITY"; do
+          if [[ ! "$score" =~ ^([0-9](\.[0-9]+)?|10(\.0+)?)?$ ]]; then
+            echo "::error::Invalid minimum score: $score"
+            exit 1
+          fi
+        done
+
+        # SSVC decision: only known values
+        if [[ ! "$INPUT_MIN_SSVC_DECISION" =~ ^(Track\*?|Attend|Act)?$ ]]; then
+          echo "::error::Invalid vulnerabilities-min-ssvc-decision: $INPUT_MIN_SSVC_DECISION"
+          exit 1
+        fi
+
+        # PURL types: alphanumeric, dots, plus signs, hyphens
+        if [[ ! "$INPUT_EXCLUDE_PACKAGE_TYPES" =~ ^[a-zA-Z0-9.+[:space:]-]*$ ]]; then
+          echo "::error::Invalid vulnerabilities-exclude-package-types: $INPUT_EXCLUDE_PACKAGE_TYPES"
           exit 1
         fi
 
@@ -254,5 +318,44 @@ runs:
         if [[ "$INPUT_FAIL_ON_VULNS" == "true" ]]; then
           cmd+=(--fail-on-vulnerabilities)
         fi
+
+        "${cmd[@]}"
+
+    # Also executed when the compliance check fails, to report all the issues at once.
+    - name: Check vulnerabilities
+      if: ${{ !cancelled() && steps.execute.outcome == 'success' && inputs.check-vulnerabilities == 'true' }}
+      shell: bash
+      env:
+        INPUT_PROJECT_NAME: ${{ inputs.project-name }}
+        INPUT_MIN_RISK_SCORE: ${{ inputs.vulnerabilities-min-risk-score }}
+        INPUT_MIN_EXPLOITABILITY: ${{ inputs.vulnerabilities-min-exploitability }}
+        INPUT_MIN_WEIGHTED_SEVERITY: ${{ inputs.vulnerabilities-min-weighted-severity }}
+        INPUT_MIN_SSVC_DECISION: ${{ inputs.vulnerabilities-min-ssvc-decision }}
+        INPUT_ONLY_FIXED: ${{ inputs.vulnerabilities-only-fixed }}
+        INPUT_IGNORE_UNSCORED: ${{ inputs.vulnerabilities-ignore-unscored }}
+        INPUT_EXCLUDE_PACKAGE_TYPES: ${{ inputs.vulnerabilities-exclude-package-types }}
+      run: |
+        # The logs include names from the scanned code: do not run them as commands
+        echo "::stop-commands::$(openssl rand -hex 16)"
+        cmd=(
+          scanpipe check-vulnerabilities
+          --project "$INPUT_PROJECT_NAME"
+          ${INPUT_MIN_RISK_SCORE:+--min-risk-score "$INPUT_MIN_RISK_SCORE"}
+          ${INPUT_MIN_EXPLOITABILITY:+--min-exploitability "$INPUT_MIN_EXPLOITABILITY"}
+          ${INPUT_MIN_WEIGHTED_SEVERITY:+--min-weighted-severity "$INPUT_MIN_WEIGHTED_SEVERITY"}
+          ${INPUT_MIN_SSVC_DECISION:+--min-ssvc-decision "$INPUT_MIN_SSVC_DECISION"}
+        )
+
+        if [[ "$INPUT_ONLY_FIXED" == "true" ]]; then
+          cmd+=(--only-fixed)
+        fi
+
+        if [[ "$INPUT_IGNORE_UNSCORED" == "true" ]]; then
+          cmd+=(--ignore-unscored)
+        fi
+
+        for package_type in $INPUT_EXCLUDE_PACKAGE_TYPES; do
+          cmd+=(--exclude-package-type "$package_type")
+        done
 
         "${cmd[@]}"

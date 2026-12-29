@@ -90,6 +90,38 @@ The `refs/tags/v1` ref runs the latest `v1.x.y` release, see
     # Default is false
     complianceFailOnVulnerabilities:
 
+    # Check for known vulnerabilities in the discovered packages and dependencies.
+    # Exits with a non-zero status if a vulnerability matches all the provided
+    # vulnerabilities* criteria, any vulnerability without criteria.
+    # Requires the find_vulnerabilities pipeline.
+    # Default is false
+    checkVulnerabilities:
+
+    # Fail only on a risk score of at least this value, from 0 to 10.
+    vulnerabilitiesMinRiskScore:
+
+    # Fail only on an exploitability of at least this value, from 0 to 2.
+    vulnerabilitiesMinExploitability:
+
+    # Fail only on a weighted severity of at least this value, from 0 to 10.
+    vulnerabilitiesMinWeightedSeverity:
+
+    # Fail only on an SSVC decision of at least this priority.
+    # Options: Track, Track*, Attend, Act.
+    vulnerabilitiesMinSsvcDecision:
+
+    # Do not fail on the vulnerabilities without a fixed version available.
+    # Default is false
+    vulnerabilitiesOnlyFixed:
+
+    # Do not fail on the vulnerabilities without a value for one of the provided
+    # vulnerabilitiesMin* criteria.
+    # Default is false
+    vulnerabilitiesIgnoreUnscored:
+
+    # Do not fail on the packages of these PURL types (space-separated).
+    vulnerabilitiesExcludePackageTypes:
+
     # ScanCode.io Docker image to use.
     # Default is the full image of a pinned ScanCode.io release
     scancodeioImage:
@@ -156,20 +188,25 @@ For details on setting up and configuring your own instance, please refer to the
 
 #### Fail on known vulnerabilities
 
-When enabled, the pipeline will fail if any known vulnerabilities are found in the
-project's discovered packages or dependencies.
-Activate this behavior by enabling `checkCompliance` and setting
-`complianceFailOnVulnerabilities` to true.
+Enable `checkVulnerabilities` to fail the pipeline on the known vulnerabilities of the
+discovered packages and dependencies. By default, any vulnerability fails the pipeline.
+Use the `vulnerabilities*` parameters to fail only on the ones that matter to you, see
+[Fail on known vulnerabilities](../README.md#fail-on-known-vulnerabilities).
+For example, to fail when an exploit is published or known, and a fix is available:
 
 ```yaml
 - template: azure-pipelines/scancode-template.yml@scancode-action
   parameters:
     pipelines: "scan_codebase,find_vulnerabilities"
-    checkCompliance: true
-    complianceFailOnVulnerabilities: true
+    checkVulnerabilities: true
+    vulnerabilitiesMinExploitability: "1"
+    vulnerabilitiesOnlyFixed: true
     env:
       VULNERABLECODE_URL: https://public.vulnerablecode.io/
 ```
+
+The `complianceFailOnVulnerabilities` parameter of `checkCompliance` remains available,
+to fail on any vulnerability.
 
 ### Choose the output formats
 
@@ -214,6 +251,7 @@ for the file format.
 
 > [!IMPORTANT]
 > Without a `policies.yml` file, there is nothing to check and the pipeline succeeds.
+> With an invalid one, the pipeline fails.
 
 The `complianceFailLevel` sets the compliance alerts that fail the pipeline:
 
